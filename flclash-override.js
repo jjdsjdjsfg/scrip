@@ -29,6 +29,14 @@
 // 12. listen 收窄为 127.0.0.1:1053（TUN 走 dns-hijack，不依赖 53 端口）。
 // 13. nameserver / direct / proxy-server-nameserver 补 IP 直连 DoH，
 //     默认 DNS 引导查询被干扰时不至于整条 DNS 挂掉。
+//
+// ---- DNS 防泄漏（第三版） ----
+// 14. 删除 fallback / fallback-filter：mihomo 的 fallback 与 nameserver
+//     是并发查询，不是「主失败才补问」，等于把未命中 policy 的域名同时
+//     递给国内 DoH。
+// 15. nameserver 默认改为境外 DoH（Cloudflare / Google）：未命中 policy
+//     的长尾域名不再落到阿里/腾讯的解析日志里，国内域名由
+//     nameserver-policy 的 geosite:cn,private 单独接管。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -77,6 +85,8 @@ const main = (config) => {
   //      裸写 "geolocation-!cn" 会被当成域名，永远不会命中
   //    - respect-rules: 查境外 DoH 时按规则走代理，避免直连被干扰后
   //      回落到国内结果（这是最容易忽视的一处泄漏点）
+  //    - 不用 fallback：mihomo 的 fallback 与 nameserver 并发查询，
+  //      等于把域名同时递给国内 DoH
   // ================================================================
   config["dns"] = {
     enable: true,
@@ -97,12 +107,11 @@ const main = (config) => {
     // DNS 查询视为普通请求，按 rules 决定直连还是走代理
     "respect-rules": true,
     "default-nameserver": ["223.5.5.5", "119.29.29.29"],
-    // 主机名 + IP 直连两种写法并存：默认 DNS 引导查询被干扰时，
-    // IP 形式的 DoH 仍可直连，不会整条 DNS 挂掉
+    // 默认交给境外 DoH：未命中 nameserver-policy 的长尾域名不再被送进国内解析器
+    // 国内域名由下面 nameserver-policy 的 geosite:cn,private 接管走阿里
     nameserver: [
-      "https://dns.alidns.com/dns-query",
-      "https://223.5.5.5/dns-query",
-      "https://doh.pub/dns-query",
+      "https://cloudflare-dns.com/dns-query",
+      "https://dns.google/dns-query",
     ],
     "proxy-server-nameserver": [
       "https://dns.alidns.com/dns-query",
@@ -121,19 +130,6 @@ const main = (config) => {
       "geosite:geolocation-!cn": [
         "https://cloudflare-dns.com/dns-query",
         "https://dns.google/dns-query",
-      ],
-    },
-    // fallback 保留：只作为「长尾境外域名被国内 DoH 解析出错误 IP」的兜底校验，
-    // 查询本身同样受 respect-rules 约束，不再直连
-    fallback: ["https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"],
-    "fallback-filter": {
-      geoip: true,
-      "geoip-code": "CN",
-      geosite: ["gfw"],
-      domain: [
-        "+.google.com", "+.googleapis.com", "+.googlevideo.com",
-        "+.youtube.com", "+.github.com", "+.openai.com",
-        "+.chatgpt.com", "+.anthropic.com", "+.claude.ai",
       ],
     },
   };
