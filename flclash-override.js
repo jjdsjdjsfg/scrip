@@ -1,8 +1,34 @@
 // ================================================================
-// FlClash / Mihomo 增强型覆写脚本（总模式 + 全地区 + 社媒｜OpenAI→AI服务、恢复流媒体组、换 GitLab 图标）
+// FlClash / Mihomo 增强型覆写脚本（总模式 + 全地区 + 社媒｜OpenAI→AI服务）
 // 架构: 基础配置 → DNS → TUN → 节点清洗 → 动态地区分组
 //       → 业务策略组(总模式/国内外/社媒/WhatsApp/Discord/Spotify)
 //       → 规则提供者 → 规则 → Profile
+//
+// ---- 修订说明（相对初版，均为冲突/冗余修复） ----
+// 1. 规则顺序：RULE-SET,private 提到最前；AI服务 提前到 苹果/微软/谷歌 之前，
+//    并补 openai.azure.com，避免 Azure 上的 AI 接口被「微软服务」吃掉。
+// 2. 「苹果服务」组启用：apple 规则改为指向该组（默认 DIRECT，行为与原来一致，
+//    但可手动切换）；删除与 apple 完全重复的 icloud provider。
+// 3. 删除从未被 rules 引用的 direct provider。
+// 4. 删除过宽的 DOMAIN-KEYWORD,subscribe / subscription（会把带订阅字样的
+//    第三方接口送进「订阅更新」），只保留明确的订阅/转换域名。
+// 5. 删除 DST-PORT,3478,WebRTC 这条全局端口规则（会连 TURN 中转的语音通话
+//    一起 REJECT）。WebRTC 组默认仍为 REJECT，浏览器 STUN 探测照样拦。
+// 6. 地区正则收紧：两字母国家码加词边界，Plus/Peru/Ukraine/Delhi 不再误判；
+//    补充 emoji 旗帜与主要城市名。
+// 7. 删除重复的 Instagram 规则（原来在 Facebook 块里已出现一次）。
+// 8. MATCH 改为指向「最终兜底」，让该组真正生效（原来永不命中）。
+// 9. GEOIP,CN 补 no-resolve。
+//
+// ---- DNS 加固（第二版） ----
+// 10. nameserver-policy 的 key 修正为 "geosite:geolocation-!cn"：
+//     原来裸写 geolocation-!cn 会被当成域名，永不命中，境外域名
+//     全部落到国内 DoH 解析（真实的查询内容泄漏点）。
+// 11. 开启 dns.respect-rules：DNS 查询按规则出站，查境外 DoH 时走代理，
+//     不再直连被干扰后回落到国内结果。
+// 12. listen 收窄为 127.0.0.1:1053（TUN 走 dns-hijack，不依赖 53 端口）。
+// 13. nameserver / direct / proxy-server-nameserver 补 IP 直连 DoH，
+//     默认 DNS 引导查询被干扰时不至于整条 DNS 挂掉。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -19,16 +45,17 @@ const main = (config) => {
   const FILTER_REGEX = new RegExp(FILTER_KEYWORDS.join("|"));
   const MAX_RATIO = 3.0;
   const RATIO_REGEX = /(?:x|X|倍率?)\s?(\d+\.?\d*)/;
+  // 地区匹配：两字母国家码带词边界，避免 Plus(含US)/Peru(含RU)/Ukraine(含UK) 误判
   const REGIONS = [
-    { name: "香港节点", pattern: "港|HK|Hong Kong|HongKong", icon: "Hong_Kong.png" },
-    { name: "台湾节点", pattern: "台|新北|彰化|TW|Taiwan", icon: "Taiwan.png" },
-    { name: "日本节点", pattern: "日本|东京|大阪|JP|Japan", icon: "Japan.png" },
-    { name: "狮城节点", pattern: "新加坡|狮城|SG|Singapore", icon: "Singapore.png" },
-    { name: "美国节点", pattern: "美|波特兰|达拉斯|俄勒冈|凤凰城|费利蒙|硅谷|拉斯维加斯|洛杉矶|圣何塞|圣克拉拉|西雅图|芝加哥|US|United States", icon: "United_States.png" },
-    { name: "韩国节点", pattern: "韩|韓|首尔|KR|Korea|KOR", icon: "Korea.png" },
-    { name: "德国节点", pattern: "德|DE|Germany|法兰克福", icon: "Germany.png" },
-    { name: "英国节点", pattern: "英|UK|United Kingdom|伦敦|London", icon: "United_Kingdom.png" },
-    { name: "俄罗斯节点", pattern: "俄|RU|Russia|莫斯科", icon: "Russia.png" },
+    { name: "香港节点", pattern: "香港|港|🇭🇰|[Hh]ong\\s*[Kk]ong|(?:^|[^A-Za-z])[Hh][Kk](?:[^A-Za-z]|$)", icon: "Hong_Kong.png" },
+    { name: "台湾节点", pattern: "台湾|台灣|台北|新北|彰化|🇹🇼|[Tt]aiwan|(?:^|[^A-Za-z])[Tt][Ww](?:[^A-Za-z]|$)", icon: "Taiwan.png" },
+    { name: "日本节点", pattern: "日本|东京|東京|大阪|🇯🇵|[Jj]apan|[Tt]okyo|[Oo]saka|(?:^|[^A-Za-z])[Jj][Pp](?:[^A-Za-z]|$)", icon: "Japan.png" },
+    { name: "狮城节点", pattern: "新加坡|狮城|獅城|🇸🇬|[Ss]ingapore|(?:^|[^A-Za-z])[Ss][Gg](?:[^A-Za-z]|$)", icon: "Singapore.png" },
+    { name: "美国节点", pattern: "美国|洛杉矶|硅谷|圣何塞|达拉斯|西雅图|芝加哥|凤凰城|波特兰|费利蒙|圣克拉拉|拉斯维加斯|俄勒冈|纽约|🇺🇸|[Uu]nited\\s*[Ss]tates|(?:^|[^A-Za-z])[Uu][Ss](?:[^A-Za-z]|$)", icon: "United_States.png" },
+    { name: "韩国节点", pattern: "韩国|韓|首尔|首爾|🇰🇷|[Kk]orea|(?:^|[^A-Za-z])[Kk][Rr](?:[^A-Za-z]|$)", icon: "Korea.png" },
+    { name: "德国节点", pattern: "德国|德意志|法兰克福|🇩🇪|[Gg]ermany|[Ff]rankfurt|(?:^|[^A-Za-z])[Dd][Ee](?:[^A-Za-z]|$)", icon: "Germany.png" },
+    { name: "英国节点", pattern: "英国|伦敦|🇬🇧|[Uu]nited\\s*[Kk]ingdom|[Ll]ondon|(?:^|[^A-Za-z])[Uu][Kk](?:[^A-Za-z]|$)", icon: "United_Kingdom.png" },
+    { name: "俄罗斯节点", pattern: "俄罗斯|莫斯科|🇷🇺|[Rr]ussia|[Mm]oscow|(?:^|[^A-Za-z])[Rr][Uu](?:[^A-Za-z]|$)", icon: "Russia.png" },
   ];
   // ================================================================
   // 1. 基础配置
@@ -45,11 +72,17 @@ const main = (config) => {
   config["keep-alive-idle"] = 30;
   config["disable-keep-alive"] = false;
   // ================================================================
-  // 2. DNS
+  // 2. DNS（fake-ip + 分流感知，防泄漏/防污染）
+  //    - nameserver-policy 的 key 必须带 geosite: 前缀，
+  //      裸写 "geolocation-!cn" 会被当成域名，永远不会命中
+  //    - respect-rules: 查境外 DoH 时按规则走代理，避免直连被干扰后
+  //      回落到国内结果（这是最容易忽视的一处泄漏点）
   // ================================================================
   config["dns"] = {
     enable: true,
-    listen: "0.0.0.0:53",
+    // 只监听本机高位端口：TUN 的 dns-hijack 直接进内核处理，不依赖 53 端口，
+    // 这样既不会和系统里其他 DNS 软件抢 53，也不在局域网暴露解析器
+    listen: "127.0.0.1:1053",
     "prefer-h3": false,
     ipv6: false,
     "enhanced-mode": "fake-ip",
@@ -61,15 +94,37 @@ const main = (config) => {
       "captive.apple.com", "connectivitycheck.gstatic.com",
       "connectivitycheck.android.com", "www.msftconnecttest.com", "www.msftncsi.com",
     ],
+    // DNS 查询视为普通请求，按 rules 决定直连还是走代理
+    "respect-rules": true,
     "default-nameserver": ["223.5.5.5", "119.29.29.29"],
-    nameserver: ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"],
+    // 主机名 + IP 直连两种写法并存：默认 DNS 引导查询被干扰时，
+    // IP 形式的 DoH 仍可直连，不会整条 DNS 挂掉
+    nameserver: [
+      "https://dns.alidns.com/dns-query",
+      "https://223.5.5.5/dns-query",
+      "https://doh.pub/dns-query",
+    ],
+    "proxy-server-nameserver": [
+      "https://dns.alidns.com/dns-query",
+      "https://223.5.5.5/dns-query",
+    ],
+    "direct-nameserver": [
+      "https://dns.alidns.com/dns-query",
+      "https://223.5.5.5/dns-query",
+    ],
     "nameserver-policy": {
-      "geosite:cn": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"],
-      "geosite:private": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"],
-      "geolocation-!cn": ["https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"],
+      "geosite:cn,private": [
+        "https://dns.alidns.com/dns-query",
+        "https://223.5.5.5/dns-query",
+        "https://doh.pub/dns-query",
+      ],
+      "geosite:geolocation-!cn": [
+        "https://cloudflare-dns.com/dns-query",
+        "https://dns.google/dns-query",
+      ],
     },
-    "proxy-server-nameserver": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"],
-    "direct-nameserver": ["https://dns.alidns.com/dns-query", "https://doh.pub/dns-query"],
+    // fallback 保留：只作为「长尾境外域名被国内 DoH 解析出错误 IP」的兜底校验，
+    // 查询本身同样受 respect-rules 约束，不再直连
     fallback: ["https://cloudflare-dns.com/dns-query", "https://dns.google/dns-query"],
     "fallback-filter": {
       geoip: true,
@@ -118,7 +173,7 @@ const main = (config) => {
   });
   const validRegionNames = validRegions.map((r) => r.name);
   // ================================================================
-  // 6. 业务策略组构建｜OpenAI→AI服务、恢复流媒体组
+  // 6. 业务策略组构建
   // ================================================================
   const proxyGroups = [];
   // 6.1 总模式
@@ -141,7 +196,7 @@ const main = (config) => {
     type: "select",
     proxies: ["DIRECT", "总模式", ...validRegionNames],
   });
-  // 6.3 业务分流组（OpenAI 改名 AI服务；GitLab 换 icons8 直链图标；恢复流媒体组）
+  // 6.3 业务分流组
   const businessGroups = [
     { name: "谷歌服务", icon: "Google_Search.png" },
     { name: "YouTube", icon: "YouTube.png" },
@@ -156,17 +211,22 @@ const main = (config) => {
     { name: "WhatsApp", icon: `${VERGE_ICON_BASE}whatsapp.svg` },
     { name: "Discord", icon: "https://cdn.jsdelivr.net/gh/GitMetaio/Surfing@rm/Home/icon/Discord.svg" },
     { name: "Instagram", icon: "https://fastly.jsdelivr.net/gh/Orz-3/mini@master/Color/Instagram.png" },
+    { name: "BiliBili", icon: "https://cdn.jsdelivr.net/gh/GitMetaio/Surfing@rm/Home/icon/BiliBili.svg" },
     { name: "Spotify", icon: "Spotify.png" },
     { name: "流媒体", icon: "Streaming.png" },
     { name: "微软服务", icon: "Microsoft.png" },
     { name: "苹果服务", icon: "Apple.png" },
   ];
   for (const g of businessGroups) {
+    // 苹果服务保持原行为：默认 DIRECT（iCloud/推送别绕代理），需要时可切代理
+    const directFirst = g.name === "苹果服务";
     proxyGroups.push({
       name: g.name,
       icon: g.icon.startsWith("http") ? g.icon : `${ICON_BASE}${g.icon}`,
       type: "select",
-      proxies: ["总模式", ...validRegionNames, "DIRECT"],
+      proxies: directFirst
+        ? ["DIRECT", "总模式", ...validRegionNames]
+        : ["总模式", ...validRegionNames, "DIRECT"],
     });
   }
   // 6.4 DNS 连接
@@ -176,7 +236,7 @@ const main = (config) => {
     type: "select",
     proxies: ["总模式", ...validRegionNames, "DIRECT"],
   });
-  // 6.5 WebRTC
+  // 6.5 WebRTC（默认拦截 STUN 探测，防真实 IP 泄露）
   proxyGroups.push({
     name: "WebRTC",
     icon: "https://www.clashverge.dev/assets/icons/balance.svg",
@@ -211,7 +271,7 @@ const main = (config) => {
       tolerance: 50,
     });
   }
-  // 6.8 最终兜底
+  // 6.8 最终兜底（MATCH 指向它，真正生效）
   proxyGroups.push({
     name: "最终兜底",
     icon: `${ICON_BASE}Final.png`,
@@ -220,51 +280,52 @@ const main = (config) => {
   });
   config["proxy-groups"] = proxyGroups;
   // 补缺失icon
-  config["proxy-groups"].forEach(group=>{
-    if(!group.icon){
+  config["proxy-groups"].forEach(group => {
+    if (!group.icon) {
       const iconMap = {
-        "总模式":`${VERGE_ICON_BASE}proxy.svg`,
-        "国外流量":`${VERGE_ICON_BASE}global.svg`,
-        "国内流量":`${VERGE_ICON_BASE}cn.svg`,
-        "谷歌服务":`${VERGE_ICON_BASE}google.svg`,
-        "YouTube":`${VERGE_ICON_BASE}youtube.svg`,
-        "GitHub":`${VERGE_ICON_BASE}github.svg`,
-        "GitLab":"https://img.icons8.com/doodle/512w/gitlab.png",
-        "AI服务":`${VERGE_ICON_BASE}openai.svg`,
-        "Telegram":`${VERGE_ICON_BASE}telegram.svg`,
-        "Twitter":`${VERGE_ICON_BASE}twitter_x.svg`,
-        "Twitch":`${VERGE_ICON_BASE}twitch.svg`,
-        "TikTok":`${VERGE_ICON_BASE}tiktok.svg`,
-        "Facebook":`${VERGE_ICON_BASE}facebook.svg`,
-        "WhatsApp":`${VERGE_ICON_BASE}whatsapp.svg`,
-        "Discord":`${VERGE_ICON_BASE}discord.svg`,
-        "Instagram":`${VERGE_ICON_BASE}instagram.svg`,
-        "Spotify":`${VERGE_ICON_BASE}spotify.svg`,
-        "流媒体":`${ICON_BASE}Streaming.png`,
-        "微软服务":`${VERGE_ICON_BASE}microsoft.svg`,
-        "苹果服务":`${VERGE_ICON_BASE}apple.svg`,
-        "DNS连接":`${VERGE_ICON_BASE}dns.svg`,
-        "WebRTC":`${VERGE_ICON_BASE}webrtc.svg`,
-        "订阅更新":`${VERGE_ICON_BASE}subscription.svg`,
-        "广告拦截":`${VERGE_ICON_BASE}adblock.svg`,
-        "最终兜底":`${VERGE_ICON_BASE}final.svg`,
-        "香港节点":`${VERGE_ICON_BASE}hong_kong.svg`,
-        "台湾节点":`${VERGE_ICON_BASE}taiwan.svg`,
-        "日本节点":`${VERGE_ICON_BASE}japan.svg`,
-        "狮城节点":`${VERGE_ICON_BASE}singapore.svg`,
-        "美国节点":`${VERGE_ICON_BASE}united_states.svg`,
-        "韩国节点":`${VERGE_ICON_BASE}korea.svg`,
-        "德国节点":`${VERGE_ICON_BASE}germany.svg`,
-        "英国节点":`${VERGE_ICON_BASE}united_kingdom.svg`,
-        "俄罗斯节点":`${VERGE_ICON_BASE}russia.svg`
+        "总模式": `${VERGE_ICON_BASE}proxy.svg`,
+        "国外流量": `${VERGE_ICON_BASE}global.svg`,
+        "国内流量": `${VERGE_ICON_BASE}cn.svg`,
+        "谷歌服务": `${VERGE_ICON_BASE}google.svg`,
+        "YouTube": `${VERGE_ICON_BASE}youtube.svg`,
+        "GitHub": `${VERGE_ICON_BASE}github.svg`,
+        "GitLab": "https://img.icons8.com/doodle/512w/gitlab.png",
+        "AI服务": `${VERGE_ICON_BASE}openai.svg`,
+        "Telegram": `${VERGE_ICON_BASE}telegram.svg`,
+        "Twitter": `${VERGE_ICON_BASE}twitter_x.svg`,
+        "Twitch": `${VERGE_ICON_BASE}twitch.svg`,
+        "TikTok": `${VERGE_ICON_BASE}tiktok.svg`,
+        "Facebook": `${VERGE_ICON_BASE}facebook.svg`,
+        "WhatsApp": `${VERGE_ICON_BASE}whatsapp.svg`,
+        "Discord": `${VERGE_ICON_BASE}discord.svg`,
+        "Instagram": `${VERGE_ICON_BASE}instagram.svg`,
+        "BiliBili": `${VERGE_ICON_BASE}bilibili.svg`,
+        "Spotify": `${VERGE_ICON_BASE}spotify.svg`,
+        "流媒体": `${ICON_BASE}Streaming.png`,
+        "微软服务": `${VERGE_ICON_BASE}microsoft.svg`,
+        "苹果服务": `${VERGE_ICON_BASE}apple.svg`,
+        "DNS连接": `${VERGE_ICON_BASE}dns.svg`,
+        "WebRTC": `${VERGE_ICON_BASE}webrtc.svg`,
+        "订阅更新": `${VERGE_ICON_BASE}subscription.svg`,
+        "广告拦截": `${VERGE_ICON_BASE}adblock.svg`,
+        "最终兜底": `${VERGE_ICON_BASE}final.svg`,
+        "香港节点": `${VERGE_ICON_BASE}hong_kong.svg`,
+        "台湾节点": `${VERGE_ICON_BASE}taiwan.svg`,
+        "日本节点": `${VERGE_ICON_BASE}japan.svg`,
+        "狮城节点": `${VERGE_ICON_BASE}singapore.svg`,
+        "美国节点": `${VERGE_ICON_BASE}united_states.svg`,
+        "韩国节点": `${VERGE_ICON_BASE}korea.svg`,
+        "德国节点": `${VERGE_ICON_BASE}germany.svg`,
+        "英国节点": `${VERGE_ICON_BASE}united_kingdom.svg`,
+        "俄罗斯节点": `${VERGE_ICON_BASE}russia.svg`
       };
-      if(iconMap[group.name]){
+      if (iconMap[group.name]) {
         group.icon = iconMap[group.name];
       }
     }
   });
   // ================================================================
-  // 7. 规则提供者（streaming 规则集改由「流媒体」策略组承载）
+  // 7. 规则提供者（已移除重复的 icloud 与未使用的 direct）
   // ================================================================
   config["rule-providers"] = {
     reject: {
@@ -278,10 +339,6 @@ const main = (config) => {
     apple: {
       type: "http", behavior: "domain",
       url: `${RULE_BASE}Apple.list`, path: "./ruleset/apple.yaml", interval: 86400,
-    },
-    icloud: {
-      type: "http", behavior: "domain",
-      url: `${RULE_BASE}Apple.list`, path: "./ruleset/icloud.yaml", interval: 86400,
     },
     microsoft: {
       type: "http", behavior: "domain",
@@ -307,10 +364,6 @@ const main = (config) => {
       type: "http", behavior: "domain",
       url: `${RULE_BASE}Proxy.list`, path: "./ruleset/proxy.yaml", interval: 86400,
     },
-    direct: {
-      type: "http", behavior: "domain",
-      url: `${RULE_BASE}Direct.list`, path: "./ruleset/direct.yaml", interval: 86400,
-    },
     "china-domain": {
       type: "http", behavior: "domain",
       url: `${RULE_BASE}ChinaDomain.list`, path: "./ruleset/china-domain.yaml", interval: 86400,
@@ -321,33 +374,36 @@ const main = (config) => {
     },
   };
   // ================================================================
-  // 8. 规则｜streaming→流媒体组，AI相关域名→AI服务组
+  // 8. 规则（顺序即优先级，请勿随意调整）
   // ================================================================
   config["rules"] = [
+    // 私有 / 局域网（放最前，避免被广告列表误伤）
+    "RULE-SET,private,DIRECT",
     // 广告拦截
     "RULE-SET,reject,广告拦截",
-    // 私有 / 局域网
-    "RULE-SET,private,DIRECT",
-    // WebRTC
+    // WebRTC（仅拦 STUN 探测；不再按 3478 端口一刀切，避免连 TURN 语音一起断）
     "DOMAIN-SUFFIX,stun.services.mozilla.com,WebRTC",
     "DOMAIN-SUFFIX,stun.l.google.com,WebRTC",
-    "DST-PORT,3478,WebRTC",
     // DNS 连接
     "DST-PORT,53,DNS连接",
     "DST-PORT,853,DNS连接",
-    // 订阅更新
+    // 订阅更新（只保留明确的订阅/转换域名，去掉 subscribe/subscription 关键字）
     "DOMAIN-SUFFIX,sub.xeton.dev,订阅更新",
     "DOMAIN-SUFFIX,api.dler.io,订阅更新",
     "DOMAIN-SUFFIX,api.v1.mk,订阅更新",
     "DOMAIN-SUFFIX,sub.d1.mk,订阅更新",
     "DOMAIN-SUFFIX,api.dns.do,订阅更新",
-    "DOMAIN-KEYWORD,subscribe,订阅更新",
-    "DOMAIN-KEYWORD,subscription,订阅更新",
-    // 苹果 / 微软
-    "RULE-SET,icloud,DIRECT",
-    "RULE-SET,apple,DIRECT",
+    // AI服务（必须早于 微软/谷歌，否则 openai.azure.com 之类会被吃掉）
+    "DOMAIN-SUFFIX,openai.com,AI服务",
+    "DOMAIN-SUFFIX,openai.azure.com,AI服务",
+    "DOMAIN-SUFFIX,chatgpt.com,AI服务",
+    "DOMAIN-SUFFIX,anthropic.com,AI服务",
+    "DOMAIN-SUFFIX,claude.ai,AI服务",
+    "DOMAIN-SUFFIX,perplexity.ai,AI服务",
+    "DOMAIN-SUFFIX,poe.com,AI服务",
+    // 苹果 / 微软 / 谷歌
+    "RULE-SET,apple,苹果服务",
     "RULE-SET,microsoft,微软服务",
-    // 谷歌系
     "RULE-SET,google,谷歌服务",
     // GitLab
     "DOMAIN-SUFFIX,gitlab.com,GitLab",
@@ -358,11 +414,6 @@ const main = (config) => {
     "DOMAIN-SUFFIX,github.com,GitHub",
     "DOMAIN-SUFFIX,githubusercontent.com,GitHub",
     "DOMAIN-SUFFIX,githubassets.com,GitHub",
-    // AI服务（原 OpenAI）
-    "DOMAIN-SUFFIX,openai.com,AI服务",
-    "DOMAIN-SUFFIX,chatgpt.com,AI服务",
-    "DOMAIN-SUFFIX,anthropic.com,AI服务",
-    "DOMAIN-SUFFIX,claude.ai,AI服务",
     // Telegram
     "RULE-SET,telegram,Telegram",
     // Twitter / X
@@ -391,8 +442,11 @@ const main = (config) => {
     "DOMAIN-SUFFIX,fbcdn.net,Facebook",
     "DOMAIN-SUFFIX,fbsbx.com,Facebook",
     "DOMAIN-SUFFIX,messenger.com,Facebook",
+    // Instagram（去重：此处只保留一组）
     "DOMAIN-SUFFIX,instagram.com,Instagram",
     "DOMAIN-SUFFIX,cdninstagram.com,Instagram",
+    "DOMAIN-SUFFIX,instagr.am,Instagram",
+    "DOMAIN-SUFFIX,ig.me,Instagram",
     // WhatsApp
     "DOMAIN-SUFFIX,whatsapp.com,WhatsApp",
     "DOMAIN-SUFFIX,whatsapp.net,WhatsApp",
@@ -404,11 +458,15 @@ const main = (config) => {
     "DOMAIN-SUFFIX,discordapp.com,Discord",
     "DOMAIN-SUFFIX,discordapp.net,Discord",
     "DOMAIN-SUFFIX,discordstatus.com,Discord",
-    // Instagram
-    "DOMAIN-SUFFIX,instagram.com,Instagram",
-    "DOMAIN-SUFFIX,cdninstagram.com,Instagram",
-    "DOMAIN-SUFFIX,instagr.am,Instagram",
-    "DOMAIN-SUFFIX,ig.me,Instagram",
+    // BiliBili
+    "DOMAIN-SUFFIX,bilibili.com,BiliBili",
+    "DOMAIN-SUFFIX,bilivideo.com,BiliBili",
+    "DOMAIN-SUFFIX,biligame.com,BiliBili",
+    "DOMAIN-SUFFIX,bilibili.tv,BiliBili",
+    "DOMAIN-SUFFIX,biliapi.net,BiliBili",
+    "DOMAIN-SUFFIX,biliapi.com,BiliBili",
+    "DOMAIN-SUFFIX,hdslb.com,BiliBili",
+    "DOMAIN-KEYWORD,bilibili,BiliBili",
     // Spotify
     "DOMAIN-SUFFIX,spotify.com,Spotify",
     "DOMAIN-SUFFIX,spotifycdn.com,Spotify",
@@ -420,12 +478,12 @@ const main = (config) => {
     // 国内
     "RULE-SET,china-domain,国内流量",
     "RULE-SET,china-ip,国内流量,no-resolve",
-    // 代理规则
+    // 代理
     "RULE-SET,streaming,流媒体",
     "RULE-SET,proxy,国外流量",
     "GEOSITE,geolocation-!cn,国外流量",
-    "GEOIP,CN,国内流量",
-    "MATCH,国外流量",
+    "GEOIP,CN,国内流量,no-resolve",
+    "MATCH,最终兜底",
   ];
   // ================================================================
   // 9. Profile
