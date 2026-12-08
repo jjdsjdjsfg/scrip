@@ -37,6 +37,11 @@
 // 15. nameserver 默认改为境外 DoH（Cloudflare / Google）：未命中 policy
 //     的长尾域名不再落到阿里/腾讯的解析日志里，国内域名由
 //     nameserver-policy 的 geosite:cn,private 单独接管。
+//
+// ---- 防 IP 泄漏 / DNS 出站（第四版） ----
+// 16. ipv6 置为 true：让 TUN 接管 IPv6 路由，避免有原生 IPv6 的设备
+//     绕过 TUN 直连、暴露真实 v6 地址；v6 解析仍由 dns.ipv6=false 关闭。
+// 17. 「DNS连接」组默认改为 DIRECT：明文 53 查询不再经代理节点出站。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -73,7 +78,10 @@ const main = (config) => {
   config["unified-delay"] = true;
   config["tcp-concurrent"] = true;
   config["log-level"] = "error";
-  config["ipv6"] = false;
+  // ipv6 置为 true：只为了让 TUN 接管 IPv6 路由（否则有原生 v6 的设备
+  // 会绕过 TUN 直连出去，暴露真实 IPv6 地址）；实际不做 v6 解析，
+  // AAAA 查询由下面 dns.ipv6=false 直接丢弃，避免 v6 优先带来的绕路
+  config["ipv6"] = true;
   config["allow-lan"] = false;
   config["find-process-mode"] = "always";
   config["keep-alive-interval"] = 30;
@@ -229,7 +237,9 @@ const main = (config) => {
     name: "DNS连接",
     icon: "https://cdn.jsdelivr.net/gh/GitMetaio/Surfing@rm/Home/icon/DNS.svg",
     type: "select",
-    proxies: ["总模式", ...validRegionNames, "DIRECT"],
+    // 默认 DIRECT：明文 53 端口的 DNS 查询不要送进代理节点，
+    // 否则查询内容对机场可见（DoH/DoT 不受这条影响）
+    proxies: ["DIRECT", "总模式", ...validRegionNames],
   });
   // 6.5 WebRTC（默认拦截 STUN 探测，防真实 IP 泄露）
   proxyGroups.push({
