@@ -55,6 +55,9 @@
 // 22. 新增微信/WeChat 域名（qpic/qlogo/weixin.qq.com/wx.qq.com/servicewechat/
 //     wechat/weixin/weixinbridge）规则最前强制 DIRECT；TUN stack 由 gvisor 改 mixed
 //     以改善安卓大文件上传吞吐。
+// 23. 移动端功耗优化：地区 url-test 组加 lazy（闲置不后台测速）；
+//     find-process-mode always→strict（无进程规则，减少逐连接进程解析开销）；
+//     TUN 保持 mixed（TCP 已走系统栈，兼顾吞吐与兼容，纯 system 栈在部分安卓 ROM 兼容性差）。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -96,7 +99,9 @@ const main = (config) => {
   // AAAA 查询由下面 dns.ipv6=false 直接丢弃，避免 v6 优先带来的绕路
   config["ipv6"] = true;
   config["allow-lan"] = false;
-  config["find-process-mode"] = "always";
+  // 脚本没有 PROCESS 类规则，无需强制匹配每个进程；strict 是内核默认（按需解析），
+  // 比 always 省 CPU，连接页仍能显示 App 名；若追求极致省电可改成 "off"
+  config["find-process-mode"] = "strict";
   config["keep-alive-interval"] = 30;
   config["keep-alive-idle"] = 30;
   config["disable-keep-alive"] = false;
@@ -289,6 +294,9 @@ const main = (config) => {
       url: "http://www.gstatic.com/generate_204",
       interval: 300,
       tolerance: 50,
+      // 懒探测：仅在该地区组被实际选用时才测速，避免 9 个地区组每 5 分钟
+      // 对全部节点后台轮询，减少手机待机唤醒、CPU 占用与耗电发热
+      lazy: true,
     });
   }
   // 6.8 最终兜底（MATCH 指向它，真正生效）
