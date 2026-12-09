@@ -51,7 +51,7 @@
 // 20. streaming 规则前移到 china-domain 之前，避免流媒体域名被国内列表抢先匹配。
 // 21. fake-ip-filter 增加 geosite:cn（国内域名真实解析，改善 B 站 CDN）；
 //     新增 5 个 Emby 域名（13.yusen.cyou / aaa.yusen6.ccwu.cc / emby.yusen.us.ci /
-//     embya.yusen.cyou / emby.yusen.cc.cd）在规则最前强制 DIRECT 直连。
+//     embya.yusen.cyou / emby.yusen.cc.cd / yq.riroro.com）在规则最前强制 DIRECT 直连。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -399,6 +399,7 @@ const main = (config) => {
     "DOMAIN,emby.yusen.us.ci,DIRECT",
     "DOMAIN,embya.yusen.cyou,DIRECT",
     "DOMAIN,emby.yusen.cc.cd,DIRECT",
+    "DOMAIN,yq.riroro.com,DIRECT",
     // 私有 / 局域网（放最前，避免被广告列表误伤）
     "RULE-SET,private,DIRECT",
     // 广告拦截
