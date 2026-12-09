@@ -42,6 +42,13 @@
 // 16. ipv6 置为 true：让 TUN 接管 IPv6 路由，避免有原生 IPv6 的设备
 //     绕过 TUN 直连、暴露真实 v6 地址；v6 解析仍由 dns.ipv6=false 关闭。
 // 17. 「DNS连接」组默认改为 DIRECT：明文 53 查询不再经代理节点出站。
+//
+// ---- 规则集修复（第五版） ----
+// 18. RULE_BASE 换为 testingcf.jsdelivr.net：ACL4SSR 在 jsdelivr 中国边缘
+//     被 403，testingcf 走 Cloudflare 边缘可稳定拉取。
+// 19. 修正 4 个已改名/移位的规则集路径：Google/YouTube 移到 Ruleset/ 子目录，
+//     Proxy.list → ProxyGFWlist.list，ChinaIPs.list → ChinaIp.list。
+// 20. streaming 规则前移到 china-domain 之前，避免流媒体域名被国内列表抢先匹配。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -49,7 +56,7 @@ const main = (config) => {
   // ================================================================
   const ICON_BASE = "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/";
   const VERGE_ICON_BASE = "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/";
-  const RULE_BASE = "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/";
+  const RULE_BASE = "https://testingcf.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/";
   const FILTER_KEYWORDS = [
     "群", "邀请", "返利", "官网", "官方", "网址", "订阅", "购买", "续费",
     "剩余", "到期", "过期", "流量", "备用", "邮箱", "客服", "联系", "工单",
@@ -350,7 +357,7 @@ const main = (config) => {
     },
     google: {
       type: "http", behavior: "domain",
-      url: `${RULE_BASE}Google.list`, path: "./ruleset/google.yaml", interval: 86400,
+      url: `${RULE_BASE}Ruleset/Google.list`, path: "./ruleset/google.yaml", interval: 86400,
     },
     telegram: {
       type: "http", behavior: "domain",
@@ -358,7 +365,7 @@ const main = (config) => {
     },
     youtube: {
       type: "http", behavior: "domain",
-      url: `${RULE_BASE}YouTube.list`, path: "./ruleset/youtube.yaml", interval: 86400,
+      url: `${RULE_BASE}Ruleset/YouTube.list`, path: "./ruleset/youtube.yaml", interval: 86400,
     },
     streaming: {
       type: "http", behavior: "domain",
@@ -366,7 +373,7 @@ const main = (config) => {
     },
     proxy: {
       type: "http", behavior: "domain",
-      url: `${RULE_BASE}Proxy.list`, path: "./ruleset/proxy.yaml", interval: 86400,
+      url: `${RULE_BASE}ProxyGFWlist.list`, path: "./ruleset/proxy.yaml", interval: 86400,
     },
     "china-domain": {
       type: "http", behavior: "domain",
@@ -374,7 +381,7 @@ const main = (config) => {
     },
     "china-ip": {
       type: "http", behavior: "ipcidr",
-      url: `${RULE_BASE}ChinaIPs.list`, path: "./ruleset/china-ip.yaml", interval: 86400,
+      url: `${RULE_BASE}ChinaIp.list`, path: "./ruleset/china-ip.yaml", interval: 86400,
     },
   };
   // ================================================================
@@ -470,11 +477,12 @@ const main = (config) => {
     "DOMAIN-SUFFIX,pscdn.co,Spotify",
     // YouTube
     "RULE-SET,youtube,YouTube",
+    // 流媒体（提前到国内域名规则之前，避免被 china-domain 抢先匹配）
+    "RULE-SET,streaming,流媒体",
     // 国内
     "RULE-SET,china-domain,国内流量",
     "RULE-SET,china-ip,国内流量,no-resolve",
     // 代理
-    "RULE-SET,streaming,流媒体",
     "RULE-SET,proxy,国外流量",
     "GEOSITE,geolocation-!cn,国外流量",
     "GEOIP,CN,国内流量,no-resolve",
