@@ -52,6 +52,9 @@
 // 21. fake-ip-filter 增加 geosite:cn（国内域名真实解析，改善 B 站 CDN）；
 //     新增 5 个 Emby 域名（13.yusen.cyou / aaa.yusen6.ccwu.cc / emby.yusen.us.ci /
 //     embya.yusen.cyou / emby.yusen.cc.cd / yq.riroro.com）在规则最前强制 DIRECT 直连。
+// 22. 新增微信/WeChat 域名（qpic/qlogo/weixin.qq.com/wx.qq.com/servicewechat/
+//     wechat/weixin/weixinbridge）规则最前强制 DIRECT；TUN stack 由 gvisor 改 mixed
+//     以改善安卓大文件上传吞吐。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -159,7 +162,7 @@ const main = (config) => {
   config["tun"] = {
     enable: true,
     device: "FlClash",
-    stack: "gvisor",
+    stack: "mixed",   // TCP 走系统栈、UDP 走 gvisor：改善安卓微信视频等大文件上传吞吐；若异常可改回 gvisor
     "dns-hijack": ["any:53"],
     "auto-route": true,
     "auto-detect-interface": true,
@@ -400,6 +403,16 @@ const main = (config) => {
     "DOMAIN,embya.yusen.cyou,DIRECT",
     "DOMAIN,emby.yusen.cc.cd,DIRECT",
     "DOMAIN,yq.riroro.com,DIRECT",
+    // 微信 / WeChat：强制直连。视频/图片上传走腾讯 CDN（qpic/qlogo/weixin.qq.com），
+    // 不经过「国内流量」策略组，避免该组被手动选成节点后大视频上传超时/转圈
+    "DOMAIN-SUFFIX,qpic.cn,DIRECT",
+    "DOMAIN-SUFFIX,qlogo.cn,DIRECT",
+    "DOMAIN-SUFFIX,weixin.qq.com,DIRECT",
+    "DOMAIN-SUFFIX,wx.qq.com,DIRECT",
+    "DOMAIN-SUFFIX,servicewechat.com,DIRECT",
+    "DOMAIN-SUFFIX,wechat.com,DIRECT",
+    "DOMAIN-SUFFIX,weixin.com,DIRECT",
+    "DOMAIN-SUFFIX,weixinbridge.com,DIRECT",
     // 私有 / 局域网（放最前，避免被广告列表误伤）
     "RULE-SET,private,DIRECT",
     // 广告拦截
