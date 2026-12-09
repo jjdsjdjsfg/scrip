@@ -49,6 +49,9 @@
 // 19. 修正 4 个已改名/移位的规则集路径：Google/YouTube 移到 Ruleset/ 子目录，
 //     Proxy.list → ProxyGFWlist.list，ChinaIPs.list → ChinaIp.list。
 // 20. streaming 规则前移到 china-domain 之前，避免流媒体域名被国内列表抢先匹配。
+// 21. fake-ip-filter 增加 geosite:cn（国内域名真实解析，改善 B 站 CDN）；
+//     新增 5 个 Emby 域名（13.yusen.cyou / aaa.yusen6.ccwu.cc / emby.yusen.us.ci /
+//     embya.yusen.cyou / emby.yusen.cc.cd）在规则最前强制 DIRECT 直连。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -118,6 +121,8 @@ const main = (config) => {
       "+.push.apple.com", "mesu.apple.com", "swscan.apple.com",
       "captive.apple.com", "connectivitycheck.gstatic.com",
       "connectivitycheck.android.com", "www.msftconnecttest.com", "www.msftncsi.com",
+      // 国内域名走真实解析（不分配 fake-ip），改善 B 站等国内 CDN 播放/鉴权异常
+      "geosite:cn",
     ],
     // DNS 查询视为普通请求，按 rules 决定直连还是走代理
     "respect-rules": true,
@@ -388,6 +393,12 @@ const main = (config) => {
   // 8. 规则（顺序即优先级，请勿随意调整）
   // ================================================================
   config["rules"] = [
+    // Emby 自建服务：强制直连（DIRECT 不经过策略组，避免被组选择记忆带偏）
+    "DOMAIN,13.yusen.cyou,DIRECT",
+    "DOMAIN,aaa.yusen6.ccwu.cc,DIRECT",
+    "DOMAIN,emby.yusen.us.ci,DIRECT",
+    "DOMAIN,embya.yusen.cyou,DIRECT",
+    "DOMAIN,emby.yusen.cc.cd,DIRECT",
     // 私有 / 局域网（放最前，避免被广告列表误伤）
     "RULE-SET,private,DIRECT",
     // 广告拦截
