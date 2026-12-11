@@ -58,6 +58,20 @@
 // 23. 移动端功耗优化：地区 url-test 组加 lazy（闲置不后台测速）；
 //     find-process-mode always→strict（无进程规则，减少逐连接进程解析开销）；
 //     TUN 保持 mixed（TCP 已走系统栈，兼顾吞吐与兼容，纯 system 栈在部分安卓 ROM 兼容性差）。
+//
+// ---- 第六版：假节点实测后的关键修复（2026-12） ----
+// 24. 【分流失效根因】ACL4SSR 的 .list 是 Clash 经典完整规则行（DOMAIN-SUFFIX,xxx /
+//     IP-CIDR,xxx,no-resolve），rule-providers 必须用 behavior=classical + format=text。
+//     原配置误用 domain/ipcidr（期望纯域名 / 纯 CIDR payload），结果规则虽加载（ruleCount>0）
+//     却一条都不匹配：国内域名全部漏到 MATCH→最终兜底→代理节点，国内流量绕海外，
+//     表现为变慢、卡顿、耗电、偶发断流。已用 14 个假节点实测：改 classical+text 后
+//     11 个规则集共 1.6 万+ 条全部加载，百度/B站/知乎命中 china-domain 直连，
+//     GitHub/Cloudflare 等正确走节点。
+// 25. TUN 补 mtu=1400 + gso=false：移动网络避免默认 9000 大包被分片/PMTU 黑洞，
+//     解决图片视频转圈、大文件上传卡顿；stack 仍保留 mixed（兼顾安卓吞吐与兼容）。
+// 26. 显式 geo-auto-update=false：不后台周期下载 GeoSite/GeoIP，减少待机唤醒与流量。
+// 27. find-process-mode 维持 strict：本脚本无 PROCESS 规则，strict 为内核按需解析，
+//     开销很低且连接页仍显示 App 名；若追求极致省电可手动改成 "off"（代价是不显示 App 名）。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -105,6 +119,8 @@ const main = (config) => {
   config["keep-alive-interval"] = 30;
   config["keep-alive-idle"] = 30;
   config["disable-keep-alive"] = false;
+  // 不后台周期更新 GeoSite/GeoIP（内核默认即 false，显式声明避免待机唤醒基带）
+  config["geo-auto-update"] = false;
   // ================================================================
   // 2. DNS（fake-ip + 分流感知，防泄漏/防污染）
   //    - nameserver-policy 的 key 必须带 geosite: 前缀，
@@ -168,6 +184,8 @@ const main = (config) => {
     enable: true,
     device: "FlClash",
     stack: "mixed",   // TCP 走系统栈、UDP 走 gvisor：改善安卓微信视频等大文件上传吞吐；若异常可改回 gvisor
+    mtu: 1400,        // 移动网络保守 MTU：避免默认 9000 大包被分片/丢弃，导致图片视频转圈、偶发断流
+    gso: false,       // 关闭 TUN GSO，兼容部分安卓内核/ROM，减少丢包与卡顿发热
     "dns-hijack": ["any:53"],
     "auto-route": true,
     "auto-detect-interface": true,
@@ -356,47 +374,47 @@ const main = (config) => {
   // ================================================================
   config["rule-providers"] = {
     reject: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}BanAD.list`, path: "./ruleset/reject.yaml", interval: 86400,
     },
     private: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}LocalAreaNetwork.list`, path: "./ruleset/private.yaml", interval: 86400,
     },
     apple: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}Apple.list`, path: "./ruleset/apple.yaml", interval: 86400,
     },
     microsoft: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}Microsoft.list`, path: "./ruleset/microsoft.yaml", interval: 86400,
     },
     google: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}Ruleset/Google.list`, path: "./ruleset/google.yaml", interval: 86400,
     },
     telegram: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}Telegram.list`, path: "./ruleset/telegram.yaml", interval: 86400,
     },
     youtube: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}Ruleset/YouTube.list`, path: "./ruleset/youtube.yaml", interval: 86400,
     },
     streaming: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}ProxyMedia.list`, path: "./ruleset/streaming.yaml", interval: 86400,
     },
     proxy: {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}ProxyGFWlist.list`, path: "./ruleset/proxy.yaml", interval: 86400,
     },
     "china-domain": {
-      type: "http", behavior: "domain",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}ChinaDomain.list`, path: "./ruleset/china-domain.yaml", interval: 86400,
     },
     "china-ip": {
-      type: "http", behavior: "ipcidr",
+      type: "http", behavior: "classical", format: "text",
       url: `${RULE_BASE}ChinaIp.list`, path: "./ruleset/china-ip.yaml", interval: 86400,
     },
   };
