@@ -84,7 +84,7 @@
 //     不含策略组（本脚本无 proxy-providers，与 include-all-proxies 等价）；WebRTC 不按
 //     3478/5349 端口一刀切以防误伤 TURN 通话；DOMAIN-KEYWORD,gitlab 保留以覆盖自建 GitLab。
 // ================================================================
-const main = (config) => {
+function main(config) {
   // ================================================================
   // 0. 常量
   // ================================================================
@@ -552,6 +552,14 @@ const main = (config) => {
     "RULE-SET,streaming,流媒体",
     // 国内
     "RULE-SET,china-domain,国内流量",
+    // GEOSITE,cn 域名全集（11 万+）：补 china-domain 后缀集未收录的国内域名，
+    // 实测 gitee.com / baidubce.com / didi.com 等会漏到 MATCH→最终兜底→绕代理。
+    // cn 数据本就被 DNS(nameserver-policy / fake-ip-filter) 加载，此处仅复用，无额外下载。
+    "GEOSITE,cn,国内流量",
+    // geosite:CN / DIDI 分类偶有遗漏的知名国内主域（实测 www.didi.com 未被收录，
+    // 会漏到 MATCH 绕代理），显式补到国内流量组；滴滴 App 核心 API(xiaojukeji /
+    // didiglobal / didichuxing / didistatic 等)已由 china-domain 与 GEOSITE,cn 覆盖
+    "DOMAIN-SUFFIX,didi.com,国内流量",
     "RULE-SET,china-ip,国内流量,no-resolve",
     // 代理
     "RULE-SET,proxy,国外流量",
