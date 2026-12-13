@@ -72,6 +72,17 @@
 // 26. 显式 geo-auto-update=false：不后台周期下载 GeoSite/GeoIP，减少待机唤醒与流量。
 // 27. find-process-mode 维持 strict：本脚本无 PROCESS 规则，strict 为内核按需解析，
 //     开销很低且连接页仍显示 App 名；若追求极致省电可手动改成 "off"（代价是不显示 App 名）。
+//
+// ---- 第七版：分流报告逐条核对后的精准加固（2026-12） ----
+// 28. 节点过滤 FILTER_REGEX 与地区识别正则补 i 标志（JS 端）；地区组内核 filter /
+//     exclude-filter 用 (?i)(?:...) 包裹，兼容全大写英文节点名（HONG KONG、UNITED STATES 等）。
+// 29. fake-ip-range 由 172.19.0.1/16 改为官方保留网段 198.18.0.1/16，避免与 Docker/WSL/
+//     公司内网等真实私网段冲突导致 fake-ip 路由异常。
+// 30. 经核对无需改动（报告误报）：业务精确规则本就在 china-domain 之前；MATCH 已指向
+//     最终兜底组；Instagram 已去重；苹果服务是可切换 select（默认 DIRECT）；respect-rules
+//     已显式开启；fallback 已删除；TUN stack 已是 mixed；include-all 只含节点/代理集、
+//     不含策略组（本脚本无 proxy-providers，与 include-all-proxies 等价）；WebRTC 不按
+//     3478/5349 端口一刀切以防误伤 TURN 通话；DOMAIN-KEYWORD,gitlab 保留以覆盖自建 GitLab。
 // ================================================================
 const main = (config) => {
   // ================================================================
@@ -85,7 +96,7 @@ const main = (config) => {
     "剩余", "到期", "过期", "流量", "备用", "邮箱", "客服", "联系", "工单",
     "倒卖", "防止", "节点", "代理", "梯子", "tg", "发布", "重置", "测试"
   ];
-  const FILTER_REGEX = new RegExp(FILTER_KEYWORDS.join("|"));
+  const FILTER_REGEX = new RegExp(FILTER_KEYWORDS.join("|"), "i");
   const MAX_RATIO = 3.0;
   const RATIO_REGEX = /(?:x|X|倍率?)\s?(\d+\.?\d*)/;
   // 地区匹配：两字母国家码带词边界，避免 Plus(含US)/Peru(含RU)/Ukraine(含UK) 误判
@@ -138,7 +149,9 @@ const main = (config) => {
     "prefer-h3": false,
     ipv6: false,
     "enhanced-mode": "fake-ip",
-    "fake-ip-range": "172.19.0.1/16",
+    // 用 RFC2544 保留网段 198.18.0.0/15（mihomo 官方默认），避免 172.19 与
+    // Docker/WSL/公司内网等真实私网段冲突，导致 fake-ip 路由异常
+    "fake-ip-range": "198.18.0.1/16",
     "fake-ip-filter": [
       "+.lan", "+.local", "+.localhost", "+.home.arpa",
       "time.*.com", "time.*.gov", "pool.ntp.org",
@@ -210,7 +223,9 @@ const main = (config) => {
   // 5. 动态地区探测
   // ================================================================
   const validRegions = REGIONS.filter((region) => {
-    const re = new RegExp(region.pattern);
+    // i 标志兼容全大写英文地区名（如 HONG KONG / UNITED STATES）；
+    // pattern 内已用 [Hh] 字符类覆盖常见大小写，i 作为兜底
+    const re = new RegExp(region.pattern, "i");
     return cleanProxies.some((p) => re.test(p.name));
   });
   const validRegionNames = validRegions.map((r) => r.name);
@@ -307,8 +322,9 @@ const main = (config) => {
       icon: `${ICON_BASE}${region.icon}`,
       type: "url-test",
       "include-all": true,
-      filter: region.pattern,
-      "exclude-filter": FILTER_REGEX.source,
+      // 内核 Go 正则不继承 JS 的 i 标志，用 (?i)(?:...) 包裹确保所有分支忽略大小写
+      filter: `(?i)(?:${region.pattern})`,
+      "exclude-filter": `(?i)(?:${FILTER_REGEX.source})`,
       url: "http://www.gstatic.com/generate_204",
       interval: 300,
       tolerance: 50,
@@ -446,7 +462,8 @@ const main = (config) => {
     // WebRTC（仅拦 STUN 探测；不再按 3478 端口一刀切，避免连 TURN 语音一起断）
     "DOMAIN-SUFFIX,stun.services.mozilla.com,WebRTC",
     "DOMAIN-SUFFIX,stun.l.google.com,WebRTC",
-    // DNS 连接
+    // DNS 连接：仅对未被 TUN dns-hijack 劫持的 53/853 流量兜底（TUN 内系统 DNS
+    // 由 dns.nameserver-policy + respect-rules 处理，不经过规则引擎）；默认 DIRECT
     "DST-PORT,53,DNS连接",
     "DST-PORT,853,DNS连接",
     // 订阅更新（只保留明确的订阅/转换域名，去掉 subscribe/subscription 关键字）
@@ -466,6 +483,10 @@ const main = (config) => {
     // 苹果 / 微软 / 谷歌
     "RULE-SET,apple,苹果服务",
     "RULE-SET,microsoft,微软服务",
+    // YouTube 必须排在 google 规则集之前：ACL4SSR 的 Google.list 内含
+    // youtube.com / ytimg.com / youtube-nocookie.com，若放在后面会先被
+    // 谷歌服务组匹配，YouTube 专用组收不到连接（假节点实测命中 RuleSet(google)）
+    "RULE-SET,youtube,YouTube",
     "RULE-SET,google,谷歌服务",
     // GitLab
     "DOMAIN-SUFFIX,gitlab.com,GitLab",
@@ -526,9 +547,8 @@ const main = (config) => {
     "DOMAIN-SUFFIX,scdn.co,Spotify",
     "DOMAIN-SUFFIX,spotifycdn.net,Spotify",
     "DOMAIN-SUFFIX,pscdn.co,Spotify",
-    // YouTube
-    "RULE-SET,youtube,YouTube",
-    // 流媒体（提前到国内域名规则之前，避免被 china-domain 抢先匹配）
+    // 流媒体（提前到国内域名规则之前，避免被 china-domain 抢先匹配；
+    // YouTube 已前移到 google 规则之前，避免被 Google.list 抢先）
     "RULE-SET,streaming,流媒体",
     // 国内
     "RULE-SET,china-domain,国内流量",
