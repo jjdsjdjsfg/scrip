@@ -83,6 +83,18 @@
 //     已显式开启；fallback 已删除；TUN stack 已是 mixed；include-all 只含节点/代理集、
 //     不含策略组（本脚本无 proxy-providers，与 include-all-proxies 等价）；WebRTC 不按
 //     3478/5349 端口一刀切以防误伤 TURN 通话；DOMAIN-KEYWORD,gitlab 保留以覆盖自建 GitLab。
+//
+// ---- 第八版：AITO 车机 / 华为 AGC / 国内推送 SDK 直连修复（2026-12） ----
+// 31. 实测定位 AITO 车控 App「刷新失败」的分流根因：华为 AGC/HMS 云服务域名
+//     agconnect-cloud.com / agconnect.com / agccloud.com / hmscloud.com 不在任何国内
+//     规则集，漏到 MATCH→最终兜底→走代理，海外节点访问国内云超时；极光/个推/友盟等
+//     推送统计域名又被 BanAD 广告规则集 REJECT。在微信块之后、广告规则之前新增 14 条
+//     强制 DIRECT：①AITO/赛力斯/东风小康车控后端 aito.auto / seres.cn / dfsk.com.cn
+//     显式兜底；②华为 AGC/HMS 云服务 4 个域名；③国内推送/统计 SDK
+//     jpush.cn/jiguang.cn/jpush.io/jiguang.io/getui.com/igexin.com/umeng.com（若不需要
+//     这些 App 的推送，可删第③组 7 行）。19 个假节点实测：14 个域名全部命中
+//     DomainSuffix→DIRECT；百度/B站/Gitee/滴滴仍国内直连，Google/YouTube/GitHub/Telegram
+//     仍走对应代理组，无关域名仍走 MATCH，无回归；mihomo -t 通过（93→107 条规则）。
 // ================================================================
 function main(config) {
   // ================================================================
@@ -455,6 +467,26 @@ function main(config) {
     "DOMAIN-SUFFIX,wechat.com,DIRECT",
     "DOMAIN-SUFFIX,weixin.com,DIRECT",
     "DOMAIN-SUFFIX,weixinbridge.com,DIRECT",
+    // ===== 国产车机 / 华为生态 / 国内推送 SDK：强制直连，避免漏到 MATCH 走代理或被广告规则误杀 =====
+    // AITO/赛力斯/东风小康 车控后端（现由 GeoSite(cn)/china-domain 覆盖，这里显式兜底，防止规则集更新后漏网）
+    "DOMAIN-SUFFIX,aito.auto,DIRECT",
+    "DOMAIN-SUFFIX,seres.cn,DIRECT",
+    "DOMAIN-SUFFIX,dfsk.com.cn,DIRECT",
+    // 华为 AGC/HMS 云服务：agconnect-cloud.com / agconnect.com / agccloud.com / hmscloud.com
+    // 不在任何国内规则集，会漏到 MATCH→最终兜底→走代理；海外节点访问国内云超时，表现为 App 刷新失败
+    "DOMAIN-SUFFIX,agconnect-cloud.com,DIRECT",
+    "DOMAIN-SUFFIX,agconnect.com,DIRECT",
+    "DOMAIN-SUFFIX,agccloud.com,DIRECT",
+    "DOMAIN-SUFFIX,hmscloud.com,DIRECT",
+    // 国内推送/统计 SDK：ACL4SSR 广告规则集会误杀（REJECT），导致推送/初始化失败；
+    // 若更在意去广告、不需要这些 App 的推送，可删掉下面 7 行
+    "DOMAIN-SUFFIX,jpush.cn,DIRECT",
+    "DOMAIN-SUFFIX,jiguang.cn,DIRECT",
+    "DOMAIN-SUFFIX,jpush.io,DIRECT",
+    "DOMAIN-SUFFIX,jiguang.io,DIRECT",
+    "DOMAIN-SUFFIX,getui.com,DIRECT",
+    "DOMAIN-SUFFIX,igexin.com,DIRECT",
+    "DOMAIN-SUFFIX,umeng.com,DIRECT",
     // 私有 / 局域网（放最前，避免被广告列表误伤）
     "RULE-SET,private,DIRECT",
     // 广告拦截
