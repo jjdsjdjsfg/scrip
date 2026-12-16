@@ -38,11 +38,7 @@ function main(config) {
   var ICON = 'https://fastly.jsdelivr.net/gh/AIsouler/MyClash@main/Icons/svg/';
 
   // 规则集源（MetaCubeX 官方 mihomo 规则数据，持续更新）
-  // 主源用 testingcf（Cloudflare 边缘，实测大文件 cn.mrs 可完整下载）；
-  // 备选：https://gcore.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/
-  //       https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/geo/
-  // 注：fastly 边缘对该大仓库曾出现 403 / 大文件传输截断，故不作主源。
-  var RULE_BASE = 'https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/';
+  var RULE_BASE = 'https://fastly.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/';
 
   // 节点健康检查地址
   var TEST_URL = 'https://www.apple.com/library/test/success.html';
@@ -251,9 +247,13 @@ function main(config) {
     // —— 直连 / 国内 ——
     private: domainProvider('private', 'private.mrs'),
     private_ip: ipProvider('private_ip', 'private.mrs'),
-    // 国内域名主集：完整 geosite:cn（11 万+ 条，覆盖 AITO/华为/高德/淘宝等主流国内域名）
-    cn: domainProvider('cn', 'cn.mrs'),
-    // geolocation-cn 作为补充集保留（地理定位精选子集，兜底 cn 未覆盖的域名）
+    // 国内域名主集：bett-rules 全量 cn.mrs（106173 条，覆盖 AITO/华为/高德/淘宝/友盟等）
+    cn: (function () {
+      var p = domainProvider('cn', 'cn.mrs');
+      p.url = 'https://fastly.jsdelivr.net/gh/appshubcc/bett-rules@meta/geo/geosite/cn.mrs';
+      return p;
+    })(),
+    // geolocation-cn 补充集（MetaCubeX 地理定位精选子集，兜底 cn 未覆盖的域名）
     'geolocation-cn': domainProvider('geolocation-cn', 'geolocation-cn.mrs'),
     cn_ip: ipProvider('cn_ip', 'cn.mrs'),
     // —— 国外通用 ——
@@ -442,7 +442,7 @@ function main(config) {
     'RULE-SET,private,DIRECT',
     'RULE-SET,private_ip,DIRECT,no-resolve',
 
-    // 3) 国内直连：完整 cn 主集 + geolocation-cn 补充 + IP 集，均走“国内”组（默认直连，可切省份节点）
+    // 3) 国内直连：bett 全量 cn 主集 + geolocation-cn 补充 + IP 集，均走“国内”组（默认直连，可切省份节点）
     'RULE-SET,cn,' + G.DOMESTIC,
     'RULE-SET,geolocation-cn,' + G.DOMESTIC,
     'RULE-SET,cn_ip,' + G.DOMESTIC + ',no-resolve',
