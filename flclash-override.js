@@ -143,6 +143,19 @@
 //     移除后不再绕过策略组强制直连，统一由 china-domain / GEOSITE,cn / china-ip 与「国内流量」组
 //     （默认 DIRECT、可手动切节点）分流；被 BanAD 收录的推送/统计/10086 域名会在广告规则处正常
 //     REJECT。私有局域网 RULE-SET,private,DIRECT 与 DNS 端口规则保留，未改动其余规则顺序。
+//
+// ---- 第十三版：广告拦截规则移到规则链末尾（2026-12） ----
+// 41. 应用户要求，把唯一的广告拦截规则 RULE-SET,reject,广告拦截 从规则区第 2 条（private 之后）
+//     移到全部业务/国内/代理规则之后、MATCH,最终兜底 之前，成为最后一条有效规则；MATCH 必须保留
+//     在最末作为最终兜底（放在 MATCH 之后的规则永不命中）。规则总数不变（79），仅调整顺序。
+//     效果：BanAD 只对“未被前面任何规则命中”的域名 REJECT；同时命中 china-domain / GEOSITE,cn /
+//     代理规则集等的广告集域名改按对应策略组分流（国内默认 DIRECT、境外走代理），不再被广告规则
+//     抢先拦截。mihomo v1.19.35 + 真实规则集 + 假节点新旧顺序对照实测（同一批 29 个探针）：
+//     jpush.cn / jiguang.cn / getui.com / umeng.com / go.10086.cn 由 REJECT 改为命中
+//     china-domain→国内流量[DIRECT]（.cn 走宽后缀，getui/umeng 本就在国内集）；igexin.com
+//     仍在末尾被 BanAD REJECT（不在任何前置集），纯广告域 adnxs/adservice/amazon-adsystem
+//     同样在末尾 REJECT，doubleclick.net 等境外广告域先命中 geolocation-!cn→国外流量；
+//     百度/Google/YouTube/GitHub/微信/华为/Emby 等其余探针命中与移动前完全一致，无回归。
 // ================================================================
 function main(config) {
   // ================================================================
@@ -533,13 +546,11 @@ function main(config) {
     //      igexin.com / umeng.com；
     //   ⑤ 运营商官方 1 条：10086.cn。
     // 移除后这些域名不再绕过策略组强制 DIRECT，统一交给下方规则集与策略组分流：国内域名由
-    // china-domain / GEOSITE,cn / china-ip 命中「国内流量」组（默认 DIRECT，可手动切节点）；
-    // 若某域名被 BanAD 广告规则集收录，仍会在广告规则处正常 REJECT（如 jpush/umeng/10086 等），
-    // 属规则集正常行为。私有局域网 RULE-SET,private,DIRECT 与 DNS 端口规则不在本次清理范围，予以保留。
-    // 私有 / 局域网（放最前，避免被广告列表误伤）
+    // china-domain / GEOSITE,cn / china-ip 命中「国内流量」组（默认 DIRECT，可手动切节点）。
+    // 广告拦截 RULE-SET,reject 已在第十三版移到规则链末尾（MATCH 之前），仅拦截未被前面规则
+    // 命中的广告域名；私有局域网 RULE-SET,private,DIRECT 与 DNS 端口规则不在清理范围，予以保留。
+    // 私有 / 局域网（放最前，优先直连；广告拦截已移至规则链末尾，见文末）
     "RULE-SET,private,DIRECT",
-    // 广告拦截
-    "RULE-SET,reject,广告拦截",
     // WebRTC（仅拦 STUN 探测；不再按 3478 端口一刀切，避免连 TURN 语音一起断）
     "DOMAIN-SUFFIX,stun.services.mozilla.com,WebRTC",
     "DOMAIN-SUFFIX,stun.l.google.com,WebRTC",
@@ -646,6 +657,11 @@ function main(config) {
     "RULE-SET,proxy,国外流量",
     "GEOSITE,geolocation-!cn,国外流量",
     "GEOIP,CN,国内流量,no-resolve",
+    // 广告拦截（第十三版：按需求移到规则链末尾、MATCH 兜底之前，成为最后一条有效规则）：
+    // 仅当域名未被前面的业务/国内/代理规则命中时才 REJECT；若同时命中 china-domain /
+    // GEOSITE,cn / 代理规则集等，按对应策略组分流（国内默认 DIRECT、境外走代理），不再被
+    // BanAD 抢先拦截。MATCH 必须保持在最末作为最终兜底，故广告规则置于其前。
+    "RULE-SET,reject,广告拦截",
     "MATCH,最终兜底",
   ];
   // ================================================================
