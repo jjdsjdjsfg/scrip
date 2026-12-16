@@ -95,6 +95,31 @@
 //     这些 App 的推送，可删第③组 7 行）。19 个假节点实测：14 个域名全部命中
 //     DomainSuffix→DIRECT；百度/B站/Gitee/滴滴仍国内直连，Google/YouTube/GitHub/Telegram
 //     仍走对应代理组，无关域名仍走 MATCH，无回归；mihomo -t 通过（93→107 条规则）。
+//
+// ---- 第九版：AITO 车控实测后的华为域名修正与补强（2026-12） ----
+// 32. 用 mihomo v1.19.35 内核加载本脚本生成的完整配置实测：aito.auto 裸域与 www 子域均命中
+//     DomainSuffix→DIRECT、HTTP 200（0.3-0.4s），规则位于第 15 条、早于广告/国内集/MATCH，无抢占。
+// 33. 修正华为生态域名：原 agconnect-cloud.com 裸域公网 NXDOMAIN、证书透明度零记录，不在华为官方
+//     agconnect-services.json 与分析 SDK 允许清单内（疑似早期笔误）；官方 CN 站点实际走
+//     *.hicloud.com（AGC 网关/分析/推送）、*.dbankcloud.cn/.com（网关备用/分析/云存储/ML）、
+//     *.cloud.huawei.com（push-api/搜索），并按分析 SDK 预置允许清单补 digitalincloud.* 与 dbankcdn.*。
+//     原 4 个华为域名保留作兜底（不删，避免漏掉特定子域），新增 8 条，规则 107→115。
+// 34. 赛力斯 SRC 资产页 + AITO 官方隐私政策交叉验证：车控子域 ev/aito-sads/cpo-api/iam 等均在
+//     *.seres.cn、evm.dfsk.com.cn 在 *.dfsk.com.cn，现有后缀已全覆盖；AITO 确集成极光推送，
+//     jpush/jiguang 7 条保留。sokon.com/fgaiservice.com/rc-ev.com/landian.com.cn 等为 SRC 测试资产、
+//     非 App 必连，暂不加入，待真机连接页抓包确认后再补。
+//
+// ---- 第十版：全量规则体检后的健壮性修复（2026-12） ----
+// 35. 修复节点清洗静默失效（P0）：原逻辑在 FILTER_KEYWORDS 把节点全部过滤后直接 return config，
+//     导致 rules/proxy-groups 全不生成、覆写失效且无任何报错（节点名含“节点/测试/流量”等常见
+//     词即可能触发，Node 模拟 8 组命名已复现）。改为过滤为空时回退原始节点 effectiveProxies，
+//     规则照常生成；地区组 exclude-filter 仅在正常清洗路径启用，回退路径不二次排除，避免节点成孤儿。
+// 36. FILTER_KEYWORDS 的 tg 改为带词边界正则，只匹配独立 TG/tg 词，避免无边界子串误杀
+//     Netgear / aTGb 等连续字母中恰好含 tg 的正常节点名。
+// 37. 新增 DOMAIN-SUFFIX,10086.cn,DIRECT：实测 go.10086.cn（中国移动官方短链）被 BanAD 收录、
+//     在广告规则处 REJECT；全量扫描 589 条广告集，除该官方域外其余均为广告/统计 SDK。
+//     全量体检：115→116 条规则；语法/策略引用/组间引用/provider 一致性/重复规则 0 问题；
+//     53 个主流国内域名实测全部正确直连、无广告误杀，广告域名仍正常 REJECT，境外/兜底无回归。
 // ================================================================
 function main(config) {
   // ================================================================
@@ -106,7 +131,11 @@ function main(config) {
   const FILTER_KEYWORDS = [
     "群", "邀请", "返利", "官网", "官方", "网址", "订阅", "购买", "续费",
     "剩余", "到期", "过期", "流量", "备用", "邮箱", "客服", "联系", "工单",
-    "倒卖", "防止", "节点", "代理", "梯子", "tg", "发布", "重置", "测试"
+    "倒卖", "防止", "节点", "代理", "梯子",
+    // tg 加词边界：只匹配独立的 TG/tg 词（如“TG群”“TG-美国”“客服TG”），
+    // 避免无边界子串误杀 Netgear / aTGb 等连续字母中恰好含 tg 的正常节点名
+    "(?:^|[^A-Za-z])tg(?:[^A-Za-z]|$)",
+    "发布", "重置", "测试"
   ];
   const FILTER_REGEX = new RegExp(FILTER_KEYWORDS.join("|"), "i");
   const MAX_RATIO = 3.0;
@@ -229,8 +258,13 @@ function main(config) {
     }
     return true;
   });
-  if (cleanProxies.length === 0) return config;
-  config.proxies = cleanProxies;
+  // 关键词过滤可能因节点名普遍含“节点/测试/流量/tg”等词而把节点全部误杀。
+  // 此时绝不能提前 return（否则 rules/proxy-groups 全部不生成，覆写静默失效）：
+  // 回退保留原始节点，规则照常生成；官网/订阅/流量查询等伪信息条目不匹配地区
+  // filter，不会进入任何地区组，不影响分流。
+  const fellBack = cleanProxies.length === 0 && originalProxies.length > 0;
+  const effectiveProxies = cleanProxies.length > 0 ? cleanProxies : originalProxies;
+  config.proxies = effectiveProxies;
   // ================================================================
   // 5. 动态地区探测
   // ================================================================
@@ -238,7 +272,7 @@ function main(config) {
     // i 标志兼容全大写英文地区名（如 HONG KONG / UNITED STATES）；
     // pattern 内已用 [Hh] 字符类覆盖常见大小写，i 作为兜底
     const re = new RegExp(region.pattern, "i");
-    return cleanProxies.some((p) => re.test(p.name));
+    return effectiveProxies.some((p) => re.test(p.name));
   });
   const validRegionNames = validRegions.map((r) => r.name);
   // ================================================================
@@ -329,21 +363,26 @@ function main(config) {
   });
   // 全部国家/地区节点组
   for (const region of validRegions) {
-    proxyGroups.push({
+    const regionGroup = {
       name: region.name,
       icon: `${ICON_BASE}${region.icon}`,
       type: "url-test",
       "include-all": true,
       // 内核 Go 正则不继承 JS 的 i 标志，用 (?i)(?:...) 包裹确保所有分支忽略大小写
       filter: `(?i)(?:${region.pattern})`,
-      "exclude-filter": `(?i)(?:${FILTER_REGEX.source})`,
       url: "http://www.gstatic.com/generate_204",
       interval: 300,
       tolerance: 50,
       // 懒探测：仅在该地区组被实际选用时才测速，避免 9 个地区组每 5 分钟
       // 对全部节点后台轮询，减少手机待机唤醒、CPU 占用与耗电发热
       lazy: true,
-    });
+    };
+    // 正常清洗路径下用关键词二次排除（双保险）；回退路径（节点名普遍命中关键词、
+    // cleanProxies 为空）下不再 exclude，否则真实节点会被排除出地区组、成为选不到的孤儿
+    if (!fellBack) {
+      regionGroup["exclude-filter"] = `(?i)(?:${FILTER_REGEX.source})`;
+    }
+    proxyGroups.push(regionGroup);
   }
   // 6.8 最终兜底（MATCH 指向它，真正生效）
   proxyGroups.push({
@@ -469,11 +508,28 @@ function main(config) {
     "DOMAIN-SUFFIX,weixinbridge.com,DIRECT",
     // ===== 国产车机 / 华为生态 / 国内推送 SDK：强制直连，避免漏到 MATCH 走代理或被广告规则误杀 =====
     // AITO/赛力斯/东风小康 车控后端（现由 GeoSite(cn)/china-domain 覆盖，这里显式兜底，防止规则集更新后漏网）
+    // 依据 AITO 官方隐私政策：App 由赛力斯运营，集成华为账号/钱包(数字车钥匙)/华为推送/AGC 性能·崩溃/
+    // 华为分析 + 极光推送；赛力斯 SRC 资产页确认车控子域 ev/aito-sads/cpo-api/iam 等均在 *.seres.cn，
+    // evm.dfsk.com.cn 在 *.dfsk.com.cn，DOMAIN-SUFFIX 可全覆盖（裸域无 A 记录不影响具体子域）。
     "DOMAIN-SUFFIX,aito.auto,DIRECT",
     "DOMAIN-SUFFIX,seres.cn,DIRECT",
     "DOMAIN-SUFFIX,dfsk.com.cn,DIRECT",
-    // 华为 AGC/HMS 云服务：agconnect-cloud.com / agconnect.com / agccloud.com / hmscloud.com
-    // 不在任何国内规则集，会漏到 MATCH→最终兜底→走代理；海外节点访问国内云超时，表现为 App 刷新失败
+    // 华为 AGC/HMS 国内云服务（依据华为官方 agconnect-services.json 真实配置 + 分析 SDK 预置允许清单）：
+    //   网关 connect-drcn.hispace.hicloud.com / connect-drcn.dbankcloud.cn，
+    //   分析 datacollector-drcn.dt.hicloud.com / *.dbankcloud.cn，推送 push.hicloud.com /
+    //   push-api.cloud.huawei.com，云存储 agc-storage-drcn.platform.dbankcloud.cn。
+    // 这些域名若漏到 MATCH→走代理，海外节点回连国内云超时，表现为登录/数字车钥匙/推送/统计失败。
+    "DOMAIN-SUFFIX,hicloud.com,DIRECT",
+    "DOMAIN-SUFFIX,dbankcloud.cn,DIRECT",
+    "DOMAIN-SUFFIX,dbankcloud.com,DIRECT",
+    "DOMAIN-SUFFIX,digitalincloud.cn,DIRECT",
+    "DOMAIN-SUFFIX,digitalincloud.com,DIRECT",
+    "DOMAIN-SUFFIX,dbankcdn.cn,DIRECT",
+    "DOMAIN-SUFFIX,dbankcdn.com,DIRECT",
+    "DOMAIN-SUFFIX,cloud.huawei.com,DIRECT",
+    // 早期抓包/资料保留的华为域名兜底：agconnect-cloud.com 裸域当前公网 NXDOMAIN（官方 CN 站点实际走
+    // 上面的 hicloud/dbankcloud），agconnect.com/hmscloud.com 多为海外站点，agccloud.com 裸域无 A 记录；
+    // 保留后缀规则无害，若 App 仍访问其具体子域可兜底，故不删除。
     "DOMAIN-SUFFIX,agconnect-cloud.com,DIRECT",
     "DOMAIN-SUFFIX,agconnect.com,DIRECT",
     "DOMAIN-SUFFIX,agccloud.com,DIRECT",
@@ -487,6 +543,10 @@ function main(config) {
     "DOMAIN-SUFFIX,getui.com,DIRECT",
     "DOMAIN-SUFFIX,igexin.com,DIRECT",
     "DOMAIN-SUFFIX,umeng.com,DIRECT",
+    // 国内运营商官方服务：实测 go.10086.cn（中国移动短信/活动短链）被 BanAD 广告集收录，
+    // 若不前置保护会在 #37 广告规则处被 REJECT，导致运营商短信里的活动/账单链接打不开；
+    // 全量扫描 589 条广告集，除该官方域外其余均为广告/统计 SDK。这里把整个官方域前置直连兜底。
+    "DOMAIN-SUFFIX,10086.cn,DIRECT",
     // 私有 / 局域网（放最前，避免被广告列表误伤）
     "RULE-SET,private,DIRECT",
     // 广告拦截
