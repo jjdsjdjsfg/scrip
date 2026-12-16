@@ -120,6 +120,21 @@
 //     在广告规则处 REJECT；全量扫描 589 条广告集，除该官方域外其余均为广告/统计 SDK。
 //     全量体检：115→116 条规则；语法/策略引用/组间引用/provider 一致性/重复规则 0 问题；
 //     53 个主流国内域名实测全部正确直连、无广告误杀，广告域名仍正常 REJECT，境外/兜底无回归。
+//
+// ---- 第十一版：国内规则订阅换源 + 移除 AITO 车控硬直连（2026-12） ----
+// 38. 国内规则 provider 由 ACL4SSR 换为 blackmatrix7（同为 classical+text，behavior/format 不变）：
+//     china-domain: ChinaDomain.list(734 行) → China/China.list(3721 条/3674 后缀)；
+//     china-ip: ChinaIp.list(7460 条 v4) → ChinaIPs/ChinaIPs.list(19619 条=13947 v4+5672 v6，每日更新)。
+//     原因：ACL4SSR 在 fastly/cdn.jsdelivr 边缘已 403、testingcf 冷缓存间歇 503（实测），且旧
+//     ChinaDomain 仅 734 行、缺 aito/10086/推送 SDK 等具体条目，ChinaIp 仅 7460 条 v4；
+//     blackmatrix7 经 testingcf/gcore 均稳定 200。新增 CN_RULE_BASE，其余 9 个 provider 仍走 ACL4SSR RULE_BASE。
+// 39. 移除 AITO/赛力斯/东风小康车控后端 3 条硬编码 DIRECT（aito.auto/seres.cn/dfsk.com.cn），
+//     改由国内规则统一分流。mihomo v1.19.35 端到端实测（假节点 + 真实规则集）：aito.auto 命中
+//     GEOSITE,cn；seres.cn / dfsk.com.cn 等 *.cn 域名命中 china-domain 集内的 DOMAIN-SUFFIX,cn
+//     （新旧两套国内集均含该宽后缀），三者都走「国内流量」组、默认 DIRECT，不会漏 MATCH 或绕代理。
+//     唯一差异：原硬编码强制直连且 UI 不可改，现随「国内流量」组（默认直连、可手动切节点）。
+//     华为 AGC/HMS、极光/个推/友盟推送 SDK、10086.cn 等通用保护规则保留（非 AITO 专属；
+//     jpush.cn/umeng.com 同时被 BanAD 收录，必须在广告规则前前置 DIRECT）。
 // ================================================================
 function main(config) {
   // ================================================================
@@ -128,6 +143,11 @@ function main(config) {
   const ICON_BASE = "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/";
   const VERGE_ICON_BASE = "https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/";
   const RULE_BASE = "https://testingcf.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/";
+  // 国内规则专用订阅源（blackmatrix7，同为 classical+text，behavior/format 不用改）。
+  // 实测 ACL4SSR 在 fastly/cdn.jsdelivr 边缘已 403、testingcf 冷缓存间歇 503；blackmatrix7
+  // 经 testingcf/gcore 均稳定 200。若 testingcf 拉取失败，可把前缀换成
+  // https://gcore.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/ 或 fastly 镜像。
+  const CN_RULE_BASE = "https://testingcf.jsdelivr.net/gh/blackmatrix7/ios_rule_script@master/rule/Clash/";
   const FILTER_KEYWORDS = [
     "群", "邀请", "返利", "官网", "官方", "网址", "订阅", "购买", "续费",
     "剩余", "到期", "过期", "流量", "备用", "邮箱", "客服", "联系", "工单",
@@ -478,11 +498,15 @@ function main(config) {
     },
     "china-domain": {
       type: "http", behavior: "classical", format: "text",
-      url: `${RULE_BASE}ChinaDomain.list`, path: "./ruleset/china-domain.yaml", interval: 86400,
+      // blackmatrix7 精选国内域名集（3721 条：3674 DOMAIN-SUFFIX + 17 DOMAIN + 9 KEYWORD + 21 IP），
+      // 替代 ACL4SSR ChinaDomain.list（旧集仅 734 行、更新停滞；新集 3721 条、每日更新，含 DOMAIN-SUFFIX,cn 宽后缀）
+      url: `${CN_RULE_BASE}China/China.list`, path: "./ruleset/china-domain.yaml", interval: 86400,
     },
     "china-ip": {
       type: "http", behavior: "classical", format: "text",
-      url: `${RULE_BASE}ChinaIp.list`, path: "./ruleset/china-ip.yaml", interval: 86400,
+      // blackmatrix7 国内 IP 集（19619 条：13947 IPv4 + 5672 IPv6，每日更新），
+      // 替代 ACL4SSR ChinaIp.list（旧 7460 条纯 IPv4；新 19619 条=13947 v4+5672 v6）；行尾自带 no-resolve，RULE-SET 也带 no-resolve
+      url: `${CN_RULE_BASE}ChinaIPs/ChinaIPs.list`, path: "./ruleset/china-ip.yaml", interval: 86400,
     },
   };
   // ================================================================
@@ -506,14 +530,10 @@ function main(config) {
     "DOMAIN-SUFFIX,wechat.com,DIRECT",
     "DOMAIN-SUFFIX,weixin.com,DIRECT",
     "DOMAIN-SUFFIX,weixinbridge.com,DIRECT",
-    // ===== 国产车机 / 华为生态 / 国内推送 SDK：强制直连，避免漏到 MATCH 走代理或被广告规则误杀 =====
-    // AITO/赛力斯/东风小康 车控后端（现由 GeoSite(cn)/china-domain 覆盖，这里显式兜底，防止规则集更新后漏网）
-    // 依据 AITO 官方隐私政策：App 由赛力斯运营，集成华为账号/钱包(数字车钥匙)/华为推送/AGC 性能·崩溃/
-    // 华为分析 + 极光推送；赛力斯 SRC 资产页确认车控子域 ev/aito-sads/cpo-api/iam 等均在 *.seres.cn，
-    // evm.dfsk.com.cn 在 *.dfsk.com.cn，DOMAIN-SUFFIX 可全覆盖（裸域无 A 记录不影响具体子域）。
-    "DOMAIN-SUFFIX,aito.auto,DIRECT",
-    "DOMAIN-SUFFIX,seres.cn,DIRECT",
-    "DOMAIN-SUFFIX,dfsk.com.cn,DIRECT",
+    // ===== 华为生态 / 国内推送 SDK / 运营商官方服务：强制直连，避免漏到 MATCH 走代理或被广告规则误杀 =====
+    // （AITO/赛力斯/东风小康车控后端 aito.auto / seres.cn / dfsk.com.cn 的硬编码 DIRECT 已按需求移除，
+    //   改由国内规则集 + GEOSITE,cn 统一分流：aito.auto 命中 GEOSITE,cn，seres.cn/dfsk.com.cn 等 *.cn
+    //   命中 china-domain 的 DOMAIN-SUFFIX,cn，均走「国内流量」组、默认 DIRECT，不会漏 MATCH；详见头部第 39 条）
     // 华为 AGC/HMS 国内云服务（依据华为官方 agconnect-services.json 真实配置 + 分析 SDK 预置允许清单）：
     //   网关 connect-drcn.hispace.hicloud.com / connect-drcn.dbankcloud.cn，
     //   分析 datacollector-drcn.dt.hicloud.com / *.dbankcloud.cn，推送 push.hicloud.com /
