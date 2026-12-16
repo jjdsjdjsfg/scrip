@@ -135,6 +135,14 @@
 //     唯一差异：原硬编码强制直连且 UI 不可改，现随「国内流量」组（默认直连、可手动切节点）。
 //     华为 AGC/HMS、极光/个推/友盟推送 SDK、10086.cn 等通用保护规则保留（非 AITO 专属；
 //     jpush.cn/umeng.com 同时被 BanAD 收录，必须在广告规则前前置 DIRECT）。
+//
+// ---- 第十二版：按需求移除全部手工硬编码 DIRECT 特殊规则（2026-12） ----
+// 40. 应用户要求，删除规则区开头整块前置硬编码 DIRECT（共 34 条，规则总数 113→79）：
+//     Emby 自建 6、微信/WeChat 8、华为 AGC/HMS 生态 12、国内推送统计 SDK 7
+//     （jpush/jiguang .cn/.io、getui、igexin、umeng）、10086.cn 1。
+//     移除后不再绕过策略组强制直连，统一由 china-domain / GEOSITE,cn / china-ip 与「国内流量」组
+//     （默认 DIRECT、可手动切节点）分流；被 BanAD 收录的推送/统计/10086 域名会在广告规则处正常
+//     REJECT。私有局域网 RULE-SET,private,DIRECT 与 DNS 端口规则保留，未改动其余规则顺序。
 // ================================================================
 function main(config) {
   // ================================================================
@@ -513,60 +521,21 @@ function main(config) {
   // 8. 规则（顺序即优先级，请勿随意调整）
   // ================================================================
   config["rules"] = [
-    // Emby 自建服务：强制直连（DIRECT 不经过策略组，避免被组选择记忆带偏）
-    "DOMAIN,13.yusen.cyou,DIRECT",
-    "DOMAIN,aaa.yusen6.ccwu.cc,DIRECT",
-    "DOMAIN,emby.yusen.us.ci,DIRECT",
-    "DOMAIN,embya.yusen.cyou,DIRECT",
-    "DOMAIN,emby.yusen.cc.cd,DIRECT",
-    "DOMAIN,yq.riroro.com,DIRECT",
-    // 微信 / WeChat：强制直连。视频/图片上传走腾讯 CDN（qpic/qlogo/weixin.qq.com），
-    // 不经过「国内流量」策略组，避免该组被手动选成节点后大视频上传超时/转圈
-    "DOMAIN-SUFFIX,qpic.cn,DIRECT",
-    "DOMAIN-SUFFIX,qlogo.cn,DIRECT",
-    "DOMAIN-SUFFIX,weixin.qq.com,DIRECT",
-    "DOMAIN-SUFFIX,wx.qq.com,DIRECT",
-    "DOMAIN-SUFFIX,servicewechat.com,DIRECT",
-    "DOMAIN-SUFFIX,wechat.com,DIRECT",
-    "DOMAIN-SUFFIX,weixin.com,DIRECT",
-    "DOMAIN-SUFFIX,weixinbridge.com,DIRECT",
-    // ===== 华为生态 / 国内推送 SDK / 运营商官方服务：强制直连，避免漏到 MATCH 走代理或被广告规则误杀 =====
-    // （AITO/赛力斯/东风小康车控后端 aito.auto / seres.cn / dfsk.com.cn 的硬编码 DIRECT 已按需求移除，
-    //   改由国内规则集 + GEOSITE,cn 统一分流：aito.auto 命中 GEOSITE,cn，seres.cn/dfsk.com.cn 等 *.cn
-    //   命中 china-domain 的 DOMAIN-SUFFIX,cn，均走「国内流量」组、默认 DIRECT，不会漏 MATCH；详见头部第 39 条）
-    // 华为 AGC/HMS 国内云服务（依据华为官方 agconnect-services.json 真实配置 + 分析 SDK 预置允许清单）：
-    //   网关 connect-drcn.hispace.hicloud.com / connect-drcn.dbankcloud.cn，
-    //   分析 datacollector-drcn.dt.hicloud.com / *.dbankcloud.cn，推送 push.hicloud.com /
-    //   push-api.cloud.huawei.com，云存储 agc-storage-drcn.platform.dbankcloud.cn。
-    // 这些域名若漏到 MATCH→走代理，海外节点回连国内云超时，表现为登录/数字车钥匙/推送/统计失败。
-    "DOMAIN-SUFFIX,hicloud.com,DIRECT",
-    "DOMAIN-SUFFIX,dbankcloud.cn,DIRECT",
-    "DOMAIN-SUFFIX,dbankcloud.com,DIRECT",
-    "DOMAIN-SUFFIX,digitalincloud.cn,DIRECT",
-    "DOMAIN-SUFFIX,digitalincloud.com,DIRECT",
-    "DOMAIN-SUFFIX,dbankcdn.cn,DIRECT",
-    "DOMAIN-SUFFIX,dbankcdn.com,DIRECT",
-    "DOMAIN-SUFFIX,cloud.huawei.com,DIRECT",
-    // 早期抓包/资料保留的华为域名兜底：agconnect-cloud.com 裸域当前公网 NXDOMAIN（官方 CN 站点实际走
-    // 上面的 hicloud/dbankcloud），agconnect.com/hmscloud.com 多为海外站点，agccloud.com 裸域无 A 记录；
-    // 保留后缀规则无害，若 App 仍访问其具体子域可兜底，故不删除。
-    "DOMAIN-SUFFIX,agconnect-cloud.com,DIRECT",
-    "DOMAIN-SUFFIX,agconnect.com,DIRECT",
-    "DOMAIN-SUFFIX,agccloud.com,DIRECT",
-    "DOMAIN-SUFFIX,hmscloud.com,DIRECT",
-    // 国内推送/统计 SDK：ACL4SSR 广告规则集会误杀（REJECT），导致推送/初始化失败；
-    // 若更在意去广告、不需要这些 App 的推送，可删掉下面 7 行
-    "DOMAIN-SUFFIX,jpush.cn,DIRECT",
-    "DOMAIN-SUFFIX,jiguang.cn,DIRECT",
-    "DOMAIN-SUFFIX,jpush.io,DIRECT",
-    "DOMAIN-SUFFIX,jiguang.io,DIRECT",
-    "DOMAIN-SUFFIX,getui.com,DIRECT",
-    "DOMAIN-SUFFIX,igexin.com,DIRECT",
-    "DOMAIN-SUFFIX,umeng.com,DIRECT",
-    // 国内运营商官方服务：实测 go.10086.cn（中国移动短信/活动短链）被 BanAD 广告集收录，
-    // 若不前置保护会在 #37 广告规则处被 REJECT，导致运营商短信里的活动/账单链接打不开；
-    // 全量扫描 589 条广告集，除该官方域外其余均为广告/统计 SDK。这里把整个官方域前置直连兜底。
-    "DOMAIN-SUFFIX,10086.cn,DIRECT",
+    // 【第十二版·按需求清理】原规则区开头的手工硬编码 DIRECT 特殊规则已全部移除（共 34 条）：
+    //   ① Emby 自建 6 条：13.yusen.cyou / aaa.yusen6.ccwu.cc / emby.yusen.us.ci /
+    //      embya.yusen.cyou / emby.yusen.cc.cd / yq.riroro.com；
+    //   ② 微信 / WeChat 8 条：qpic.cn / qlogo.cn / weixin.qq.com / wx.qq.com / servicewechat.com /
+    //      wechat.com / weixin.com / weixinbridge.com；
+    //   ③ 华为 AGC/HMS 生态 12 条：hicloud.com / dbankcloud.cn / dbankcloud.com / digitalincloud.cn /
+    //      digitalincloud.com / dbankcdn.cn / dbankcdn.com / cloud.huawei.com / agconnect-cloud.com /
+    //      agconnect.com / agccloud.com / hmscloud.com；
+    //   ④ 国内推送 / 统计 SDK 7 条：jpush.cn / jiguang.cn / jpush.io / jiguang.io / getui.com /
+    //      igexin.com / umeng.com；
+    //   ⑤ 运营商官方 1 条：10086.cn。
+    // 移除后这些域名不再绕过策略组强制 DIRECT，统一交给下方规则集与策略组分流：国内域名由
+    // china-domain / GEOSITE,cn / china-ip 命中「国内流量」组（默认 DIRECT，可手动切节点）；
+    // 若某域名被 BanAD 广告规则集收录，仍会在广告规则处正常 REJECT（如 jpush/umeng/10086 等），
+    // 属规则集正常行为。私有局域网 RULE-SET,private,DIRECT 与 DNS 端口规则不在本次清理范围，予以保留。
     // 私有 / 局域网（放最前，避免被广告列表误伤）
     "RULE-SET,private,DIRECT",
     // 广告拦截
