@@ -162,7 +162,7 @@ function main(config) {
       pattern: '(?i)(🇰🇷|韩国|南韩|首尔|釜山|仁川|大邱|korea|seoul|busan|incheon|daegu|(^|[^A-Za-z])(?:KR|KOR)([^A-Za-z]|$))'
     },
     {
-      name: '英国', icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/flags/sh.svg',
+      name: '英国', icon: 'https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/United_Kingdom.png',
       pattern: '(?i)(🇬🇧|英国|伦敦|曼彻斯特|伯明翰|利物浦|利兹|格拉斯哥|爱丁堡|britain|england|united[ ]*kingdom|london|manchester|birmingham|liverpool|leeds|glasgow|edinburgh|(^|[^A-Za-z])(?:UK|GBR?)([^A-Za-z]|$))'
     },
     {
@@ -170,7 +170,7 @@ function main(config) {
       pattern: '(?i)(🇸🇬|新加坡|狮城|singapore|(^|[^A-Za-z])SGP?([^A-Za-z]|$))'
     },
     {
-      name: '俄罗斯', icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/flags/ru.svg',
+      name: '俄罗斯', icon: 'https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Russia.png',
       pattern: '(?i)(🇷🇺|俄罗斯|俄国|莫斯科|圣彼得堡|新西伯利亚|叶卡捷琳堡|喀山|海参崴|russia|moscow|saint[ ]*petersburg|novosibirsk|yekaterinburg|kazan|vladivostok|(^|[^A-Za-z])(?:RU|RUS)([^A-Za-z]|$))'
     }
   ];
@@ -336,7 +336,8 @@ function main(config) {
     'default-selected': G.FOREIGN, icon: ICON + 'YouTube.svg'
   }));
   groups.push(selectGroup(G.GOOGLE, FOREIGN_CHAIN, {
-    'default-selected': G.FOREIGN, icon: ICON + 'Google.svg'
+    'default-selected': G.FOREIGN,
+    icon: 'https://www.clashverge.dev/assets/icons/google.svg'
   }));
   groups.push(selectGroup(G.AI, FOREIGN_CHAIN, {
     'default-selected': G.FOREIGN, icon: ICON + 'OpenAI.svg'
@@ -360,7 +361,8 @@ function main(config) {
 
   // —— 4.1 新增业务策略组（均走国外出口链，默认国外；可手动切总模式/国家/直连） ——
   groups.push(selectGroup(G.GEMINI, FOREIGN_CHAIN, {
-    'default-selected': G.FOREIGN, icon: ICON + 'OpenAI.svg'
+    'default-selected': G.FOREIGN,
+    icon: 'https://img.icons8.com/?size=512w&id=xonooXkx8IdD&format=png'
   }));
   groups.push(selectGroup(G.FACEBOOK, FOREIGN_CHAIN, {
     'default-selected': G.FOREIGN,
@@ -370,7 +372,8 @@ function main(config) {
     'default-selected': G.FOREIGN, icon: ICON + 'Line.svg'
   }));
   groups.push(selectGroup(G.NETFLIX, FOREIGN_CHAIN, {
-    'default-selected': G.FOREIGN, icon: ICON + 'Netflix.svg'
+    'default-selected': G.FOREIGN,
+    icon: 'https://fastly.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/Netflix.png'
   }));
   groups.push(selectGroup(G.SPOTIFY, FOREIGN_CHAIN, {
     'default-selected': G.FOREIGN, icon: ICON + 'Spotify.svg'
@@ -380,7 +383,7 @@ function main(config) {
   }));
   groups.push(selectGroup(G.WEBRTC, FOREIGN_CHAIN, {
     'default-selected': G.FOREIGN,
-    icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/discord.svg'
+    icon: 'https://www.clashverge.dev/assets/icons/merry_go.svg'
   }));
 
   // —— 12. AdBlock（默认 REJECT 拦截） ——
