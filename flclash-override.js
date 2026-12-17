@@ -62,6 +62,7 @@ function main(config) {
     DIRECT: '直连',
     FAILOVER: '故障转移',
     MANUAL: '手动选择',
+    LOWRATE: '低倍率节点',
     YT: 'YouTube',
     GOOGLE: 'Google',
     AI: 'AI',
@@ -138,6 +139,22 @@ function main(config) {
 
   // 台湾节点正则单独提取：既用于“台湾”国家组过滤，也用于从“国内”组排除台湾节点
   var TAIWAN_PATTERN = '(?i)(🇹🇼|台湾|台北|高雄|台中|台南|新北|桃园|taiwan|taipei|kaohsiung|taichung|tainan|(^|[^A-Za-z])TWN?([^A-Za-z]|$))';
+
+  // 低倍率节点正则：机场通常用 0.1x / 0.5x / x0.5 / 0.5倍 / 倍率0.5，或直接标注“低倍率/低倍/低流量”。
+  // 只收“小于 1 倍”的计费倍率（0.x）；标准 1x 与高倍率 1.5x/2x/3x 不匹配。
+  // 用 [.] 匹配字面点号（避免字符串转义）；边界 (^|[^0-9.]) 防止把 10.1x / 1.0.5x 里的片段误判成 0.1x。
+  var LOWRATE_PATTERN = '(?i)(' + [
+    '低倍率', '低倍', '低流量', '低耗',
+    'low[ ]*-?[ ]*rate',
+    // 倍率/费率/系数/流量 前缀 + 数值：倍率0.5、倍率:0.1、倍率：0.5、流量=0.3
+    '(?:倍率|费率|系数|流量)[ ]*[:：=]?[ ]*0[.][0-9]+',
+    // 数值 + 倍率后缀：0.1x、0.5X、0.5倍、0.1倍率、0.8 倍（含全角 ｘ/Ｘ 与乘号 ×）
+    '(?:^|[^0-9.])0[.][0-9]+[ ]*(?:x|ｘ|Ｘ|×|倍|倍率)',
+    // x 前缀：x0.5、X0.1
+    '(?:^|[^0-9.])[xXｘＸ×][ ]*0[.][0-9]+',
+    // 省略前导 0 的写法：.5x、.1倍
+    '(?:^|[^0-9.])[.][0-9]+[ ]*(?:x|ｘ|Ｘ|×|倍|倍率)'
+  ].join('|') + ')';
 
   // 8 个国家 / 地区节点组（顺序即 UI 顺序，位于“漏网之鱼”之前）
   var countries = [
@@ -299,6 +316,7 @@ function main(config) {
   // —— 1. 国外（总入口） ——
   groups.push(selectGroup(G.FOREIGN, [
     G.FAILOVER,
+    G.LOWRATE,
     '香港', '台湾', '美国', '日本', '韩国', '英国', '新加坡', '俄罗斯',
     G.MANUAL
   ], {
@@ -329,6 +347,15 @@ function main(config) {
   ], {
     'default-selected': G.FOREIGN,
     icon: ICON + 'Global.svg'
+  }));
+
+  // —— 3.1 低倍率节点（手动选择组：只列出命中倍率正则的节点，由用户手动挑选，不做 url-test 自动选优） ——
+  // 作为子项挂到“国外”组；本定义在“总模式”之后，故 UI 卡片顺序紧跟“总模式”。
+  groups.push(selectGroup(G.LOWRATE, [], {
+    'include-all': true,
+    filter: LOWRATE_PATTERN,
+    'exclude-type': 'DIRECT|REJECT',
+    icon: ICON + 'Airport.svg'
   }));
 
   // —— 4~11. 业务策略组（顺序按用户指定） ——
