@@ -71,6 +71,13 @@ function main(config) {
     TG: 'Telegram',
     TIKTOK: 'TikTok',
     TWITTER: 'Twitter',
+    GEMINI: 'Gemini',
+    FACEBOOK: 'Facebook',
+    LINE: 'Line',
+    NETFLIX: 'Netflix',
+    SPOTIFY: 'Spotify',
+    GOOGLEFCM: 'GoogleFCM',
+    WEBRTC: 'WebRTC',
     ADBLOCK: 'AdBlock',
     FALLBACK: '漏网之鱼'
   };
@@ -154,7 +161,7 @@ function main(config) {
       pattern: '(?i)(🇰🇷|韩国|南韩|首尔|釜山|仁川|大邱|korea|seoul|busan|incheon|daegu|(^|[^A-Za-z])(?:KR|KOR)([^A-Za-z]|$))'
     },
     {
-      name: '英国', icon: 'Server.svg', // 图标库无英国专属图标，用通用服务器图标替代
+      name: '英国', icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/flags/sh.svg',
       pattern: '(?i)(🇬🇧|英国|伦敦|曼彻斯特|伯明翰|利物浦|利兹|格拉斯哥|爱丁堡|britain|england|united[ ]*kingdom|london|manchester|birmingham|liverpool|leeds|glasgow|edinburgh|(^|[^A-Za-z])(?:UK|GBR?)([^A-Za-z]|$))'
     },
     {
@@ -162,7 +169,7 @@ function main(config) {
       pattern: '(?i)(🇸🇬|新加坡|狮城|singapore|(^|[^A-Za-z])SGP?([^A-Za-z]|$))'
     },
     {
-      name: '俄罗斯', icon: 'WorldMap.svg', // 图标库无俄罗斯专属图标，用世界地图图标替代
+      name: '俄罗斯', icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/flags/ru.svg',
       pattern: '(?i)(🇷🇺|俄罗斯|俄国|莫斯科|圣彼得堡|新西伯利亚|叶卡捷琳堡|喀山|海参崴|russia|moscow|saint[ ]*petersburg|novosibirsk|yekaterinburg|kazan|vladivostok|(^|[^A-Za-z])(?:RU|RUS)([^A-Za-z]|$))'
     }
   ];
@@ -262,6 +269,14 @@ function main(config) {
     youtube: domainProvider('youtube', 'youtube.mrs'),
     google: domainProvider('google', 'google.mrs'),
     googlefcm: domainProvider('googlefcm', 'googlefcm.mrs'),
+    // Gemini：MetaCubeX 无独立 gemini.mrs，用官方 google-gemini.mrs（Gemini/DeepMind 域名，58 条）
+    gemini: domainProvider('gemini', 'google-gemini.mrs'),
+    facebook: domainProvider('facebook', 'facebook.mrs'),
+    line: domainProvider('line', 'line.mrs'),
+    netflix: domainProvider('netflix', 'netflix.mrs'),
+    spotify: domainProvider('spotify', 'spotify.mrs'),
+    // WebRTC：无域名规则集（WebRTC 媒体流走 UDP 无域名），用 STUN/TURN 打洞服务器集（359 条）
+    webrtc: domainProvider('webrtc', 'category-stun.mrs'),
     ai: domainProvider('ai', 'category-ai-!cn.mrs'),
     github: domainProvider('github', 'github.mrs'),
     gitlab: domainProvider('gitlab', 'gitlab.mrs'),
@@ -325,7 +340,8 @@ function main(config) {
     'default-selected': G.FOREIGN, icon: ICON + 'GitHub.svg'
   }));
   groups.push(selectGroup(G.GITLAB, FOREIGN_CHAIN, {
-    'default-selected': G.FOREIGN, icon: ICON + 'Stack.svg'
+    'default-selected': G.FOREIGN,
+    icon: 'https://img.icons8.com/?size=512w&id=34886&format=png'
   }));
   groups.push(selectGroup(G.TG, FOREIGN_CHAIN, {
     'default-selected': G.FOREIGN, icon: ICON + 'Telegram.svg'
@@ -335,6 +351,31 @@ function main(config) {
   }));
   groups.push(selectGroup(G.TWITTER, FOREIGN_CHAIN, {
     'default-selected': G.FOREIGN, icon: ICON + 'Twitter.svg'
+  }));
+
+  // —— 4.1 新增业务策略组（均走国外出口链，默认国外；可手动切总模式/国家/直连） ——
+  groups.push(selectGroup(G.GEMINI, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN, icon: ICON + 'OpenAI.svg'
+  }));
+  groups.push(selectGroup(G.FACEBOOK, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN,
+    icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/facebook.svg'
+  }));
+  groups.push(selectGroup(G.LINE, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN, icon: ICON + 'Line.svg'
+  }));
+  groups.push(selectGroup(G.NETFLIX, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN, icon: ICON + 'Netflix.svg'
+  }));
+  groups.push(selectGroup(G.SPOTIFY, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN, icon: ICON + 'Spotify.svg'
+  }));
+  groups.push(selectGroup(G.GOOGLEFCM, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN, icon: ICON + 'Fcm.svg'
+  }));
+  groups.push(selectGroup(G.WEBRTC, FOREIGN_CHAIN, {
+    'default-selected': G.FOREIGN,
+    icon: 'https://fastly.jsdelivr.net/gh/clash-verge-rev/clash-verge-rev.github.io@main/docs/assets/icons/discord.svg'
   }));
 
   // —— 12. AdBlock（默认 REJECT 拦截） ——
@@ -427,7 +468,7 @@ function main(config) {
     G.MODE, G.FOREIGN, G.DOMESTIC, G.DIRECT, G.AUTO, G.FAILOVER
   ], {
     'default-selected': G.MODE,
-    icon: ICON + 'WorldMap.svg'
+    icon: 'https://www.clashverge.dev/assets/icons/fish.svg'
   }));
 
   config['proxy-groups'] = groups;
@@ -448,10 +489,18 @@ function main(config) {
     'RULE-SET,cn_ip,' + G.DOMESTIC + ',no-resolve',
 
     // 4) 国外业务分类（先具体、后宽泛；顺序与策略组对应）
-    'RULE-SET,googlefcm,' + G.GOOGLE,
+    //    gemini / webrtc 必须排在 google 之前：gemini.google.com、stun.l.google.com 等
+    //    同时属于宽泛的 google 全集，不前置会被 Google 组抢先命中
+    'RULE-SET,googlefcm,' + G.GOOGLEFCM,
+    'RULE-SET,gemini,' + G.GEMINI,
+    'RULE-SET,webrtc,' + G.WEBRTC,
     'RULE-SET,youtube,' + G.YT,
     'RULE-SET,google,' + G.GOOGLE,
     'RULE-SET,ai,' + G.AI,
+    'RULE-SET,facebook,' + G.FACEBOOK,
+    'RULE-SET,line,' + G.LINE,
+    'RULE-SET,netflix,' + G.NETFLIX,
+    'RULE-SET,spotify,' + G.SPOTIFY,
     'RULE-SET,github,' + G.GITHUB,
     'RULE-SET,gitlab,' + G.GITLAB,
     'RULE-SET,telegram,' + G.TG,
