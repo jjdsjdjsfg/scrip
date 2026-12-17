@@ -60,7 +60,6 @@ function main(config) {
     FOREIGN: '国外',
     DOMESTIC: '国内',
     DIRECT: '直连',
-    AUTO: '自动选择',
     FAILOVER: '故障转移',
     MANUAL: '手动选择',
     YT: 'YouTube',
@@ -84,7 +83,7 @@ function main(config) {
 
   // 业务组公共出口链（业务组默认走“国外”，也可手动切到总模式 / 具体国家 / 直连）
   var FOREIGN_CHAIN = [
-    G.FOREIGN, G.MODE, G.AUTO, G.FAILOVER,
+    G.FOREIGN, G.MODE, G.FAILOVER,
     '香港', '台湾', '美国', '日本', '韩国', '英国', '新加坡', '俄罗斯',
     G.DIRECT
   ];
@@ -126,7 +125,6 @@ function main(config) {
       timeout: 5000,
       lazy: true,
       'max-failed-times': 3,
-      'empty-fallback': G.AUTO,
       hidden: true
     };
     if (filter) g.filter = filter;
@@ -138,6 +136,9 @@ function main(config) {
   // 说明：filter 为内核正则字符串。为同时兼容 mihomo(RE2) 与 Concord(Rust regex)，
   //       不使用 lookbehind/lookahead，边界用 (^|[^A-Za-z]) ... ([^A-Za-z]|$) 实现。
 
+  // 台湾节点正则单独提取：既用于“台湾”国家组过滤，也用于从“国内”组排除台湾节点
+  var TAIWAN_PATTERN = '(?i)(🇹🇼|台湾|台北|高雄|台中|台南|新北|桃园|taiwan|taipei|kaohsiung|taichung|tainan|(^|[^A-Za-z])TWN?([^A-Za-z]|$))';
+
   // 8 个国家 / 地区节点组（顺序即 UI 顺序，位于“漏网之鱼”之前）
   var countries = [
     {
@@ -146,7 +147,7 @@ function main(config) {
     },
     {
       name: '台湾', icon: 'Taiwan.svg',
-      pattern: '(?i)(🇹🇼|台湾|台北|高雄|台中|台南|新北|桃园|taiwan|taipei|kaohsiung|taichung|tainan|(^|[^A-Za-z])TWN?([^A-Za-z]|$))'
+      pattern: TAIWAN_PATTERN
     },
     {
       name: '美国', icon: 'America.svg',
@@ -194,7 +195,7 @@ function main(config) {
     { name: '河南', pattern: '(?i)(河南|郑州|henan|zhengzhou)' }
   ];
 
-  // 国内节点总正则：用于“国内”组直接列出国内节点，以及“自动选择/故障转移”排除国内节点
+  // 国内节点总正则：用于“国内”组直接列出国内节点，以及“故障转移”排除国内节点
   var domesticPattern = '(?i)(' + [
     '🇨🇳', '中国', '大陆', '国内', '内地', 'china', 'chinese',
     '(^|[^A-Za-z])CN([^A-Za-z]|$)'
@@ -297,11 +298,12 @@ function main(config) {
 
   // —— 1. 国外（总入口） ——
   groups.push(selectGroup(G.FOREIGN, [
-    G.AUTO, G.FAILOVER,
+    G.FAILOVER,
     '香港', '台湾', '美国', '日本', '韩国', '英国', '新加坡', '俄罗斯',
     G.MANUAL
   ], {
-    'default-selected': G.AUTO,
+    // 全局“自动选择”组已移除；国外组默认走“故障转移”（聚合全部国外节点、自动选可用节点）
+    'default-selected': G.FAILOVER,
     icon: ICON + 'Proxy.svg'
   }));
 
@@ -313,6 +315,9 @@ function main(config) {
   ], {
     'include-all': true,
     filter: domesticPattern,
+    // 排除台湾节点：部分机场把台湾节点命名为“中国台湾 / 中国-台湾”，会同时命中国内正则，
+    // 这里用台湾正则二次排除（含“台湾”国家组本身），确保台湾节点不进入“国内”组
+    'exclude-filter': TAIWAN_PATTERN,
     'exclude-type': 'DIRECT',
     'default-selected': G.DIRECT,
     icon: ICON + 'China.svg'
@@ -320,7 +325,7 @@ function main(config) {
 
   // —— 3. 总模式（兜底总出口：漏网之鱼默认跟随它） ——
   groups.push(selectGroup(G.MODE, [
-    G.FOREIGN, G.DOMESTIC, G.DIRECT, G.AUTO, G.FAILOVER
+    G.FOREIGN, G.DOMESTIC, G.DIRECT, G.FAILOVER
   ], {
     'default-selected': G.FOREIGN,
     icon: ICON + 'Global.svg'
@@ -386,14 +391,6 @@ function main(config) {
 
   // —— B. 全局辅助组（先定义，供前面的主组 / 国家组引用，避免前向引用解析失败） ——
 
-  // 自动选择：仅国外节点（排除国内节点与直连/拒绝类型），自动选最快
-  groups.push(urlTestGroup(G.AUTO, null, {
-    'exclude-filter': domesticPattern,
-    'empty-fallback': 'DIRECT',
-    icon: ICON + 'Auto.svg',
-    hidden: false
-  }));
-
   // 故障转移：仅国外节点，按顺序故障切换
   groups.push({
     name: G.FAILOVER,
@@ -415,7 +412,7 @@ function main(config) {
   groups.push(selectGroup(G.MANUAL, [], {
     'include-all': true,
     'exclude-type': 'DIRECT|REJECT',
-    'default-selected': G.AUTO,
+    'default-selected': G.FAILOVER,
     icon: ICON + 'Static.svg'
   }));
 
@@ -432,40 +429,30 @@ function main(config) {
     icon: ICON + 'Bypass.svg'
   }));
 
-  // —— C. 国内省份节点组（单层 select，无节点时回退内置 DIRECT） ——
+  // —— C. 国内省份节点组（url-test 自动选最优节点；不含 DIRECT，无匹配节点时不回退直连） ——
   provinces.forEach(function (p) {
-    groups.push(selectGroup(p.name, [], {
-      'include-all': true,
-      filter: p.pattern,
-      'exclude-type': 'DIRECT',
-      'empty-fallback': 'DIRECT',
-      icon: ICON + 'Home.svg'
+    groups.push(urlTestGroup(p.name, p.pattern, {
+      icon: ICON + 'Home.svg',
+      hidden: false
     }));
   });
 
   // —— D. 国家 / 地区节点组（8 国，统一位于“漏网之鱼”之前） ——
+  // 每个国家组直接是 url-test：在该国节点中自动选最优，不再嵌套“XX-自动选择”子组；
+  // 无匹配节点时回退内置 DIRECT（仅国家组保留该兜底，省份组不保留）
   countries.forEach(function (c) {
-    var autoName = c.name + '-自动选择';
-
-    // 国家手动选择组：首位为该国自动选择子组，其后为过滤出的具体节点
-    groups.push(selectGroup(c.name, [autoName], {
-      'include-all': true,
-      filter: c.pattern,
-      'exclude-type': 'DIRECT',
-      'default-selected': autoName,
+    groups.push(urlTestGroup(c.name, c.pattern, {
+      // empty-fallback 必须是内核内置 DIRECT 节点（不能填“直连”策略组名，否则 -t 校验找不到）
       'empty-fallback': 'DIRECT',
-      icon: ICON + c.icon
-    }));
-
-    // 该国自动选择（url-test，隐藏子组；无节点时回退内置 DIRECT）
-    groups.push(urlTestGroup(autoName, c.pattern, {
-      'empty-fallback': 'DIRECT'
+      // c.icon 可能是文件名（拼 ICON 前缀），也可能是完整 http(s) 图标地址（原样使用，避免双重前缀）
+      icon: /^https?:\/\//.test(c.icon) ? c.icon : ICON + c.icon,
+      hidden: false
     }));
   });
 
   // —— E. 漏网之鱼（兜底，必须排在所有国家组之后） ——
   groups.push(selectGroup(G.FALLBACK, [
-    G.MODE, G.FOREIGN, G.DOMESTIC, G.DIRECT, G.AUTO, G.FAILOVER
+    G.MODE, G.FOREIGN, G.DOMESTIC, G.DIRECT, G.FAILOVER
   ], {
     'default-selected': G.MODE,
     icon: 'https://www.clashverge.dev/assets/icons/fish.svg'
