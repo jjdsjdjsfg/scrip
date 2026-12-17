@@ -488,6 +488,26 @@ function main(config) {
     icon: 'https://www.clashverge.dev/assets/icons/fish.svg'
   }));
 
+  // —— F. 把“低倍率节点”作为子项挂到用户点名的 7 个业务组 ——
+  // 仅 YouTube / Telegram / TikTok / Twitter(推特) / Facebook / Netflix / Spotify 这 7 组；
+  // 插入位置紧跟“故障转移”之后（与“国外”组内顺序一致），只增加可手动切换的子项，
+  // 不改变 default-selected（默认仍走“国外”）。其余业务组（Google/AI/GitHub/Gitlab/
+  // Gemini/Line/GoogleFCM/WebRTC）及各主组均不挂，保持原样。
+  var LOWRATE_CHILD_GROUPS = [
+    G.YT, G.TG, G.TIKTOK, G.TWITTER, G.FACEBOOK, G.NETFLIX, G.SPOTIFY
+  ];
+  groups.forEach(function (g) {
+    if (LOWRATE_CHILD_GROUPS.indexOf(g.name) === -1) return;
+    if (!g.proxies || g.proxies.indexOf(G.LOWRATE) !== -1) return;
+    // 必须 slice 复制后再改：15 个业务组共用同一个 FOREIGN_CHAIN 数组引用（selectGroup 不拷贝），
+    // 若直接在 g.proxies 上 splice 会原地污染共享数组，导致未点名的业务组也被连带挂上。
+    var next = g.proxies.slice();
+    var failIdx = next.indexOf(G.FAILOVER);
+    if (failIdx === -1) next.push(G.LOWRATE);
+    else next.splice(failIdx + 1, 0, G.LOWRATE);
+    g.proxies = next;
+  });
+
   config['proxy-groups'] = groups;
 
   /* ====================== 七、路由规则（从上到下首条命中） ====================== */
